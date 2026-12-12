@@ -1,57 +1,181 @@
 <p align="center">
-    <img src="https://user-images.githubusercontent.com/32986026/197740236-78fe908c-4fd1-4721-82f8-7e66ffdef2d1.png" alt="Banner">
+  <img src="assets/banner.png" alt="Twitch Adblock" width="100%">
 </p>
 
-# Twitch Adblock
-Twitch Adblock blocks ads on Twitch by switching to an ad-free version of the stream at 480p during the ad-time and automatically switches back to the original video quality after the ad-time is over. This is 100% done locally, no proxies/VPNs or 3rd party scripts/websites are being used. This extension does not collect/share any of your personal information and the code is public. 
+<p align="center">
+  <a href="LICENSE"><img alt="License: GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-3b5bf6"></a>
+  <img alt="Manifest V3" src="https://img.shields.io/badge/manifest-v3-22d3a6">
+  <img alt="Chromium and Firefox" src="https://img.shields.io/badge/browsers-Chromium%20%7C%20Firefox%20140%2B-0b1020">
+</p>
 
-It is recommended to use this extension along with UBlock Origin.
+<p align="center">
+  <a href="https://pay.muleyo.dev/?donation=true"><img alt="Donate" src="https://img.shields.io/badge/Donate-support%20the%20project-22d3a6?style=for-the-badge"></a>
+</p>
 
-Sourcecode: https://github.com/cleanlock/VideoAdBlockForTwitch
+<p align="center">
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#install-the-extension">Install</a> ·
+  <a href="#run-the-server">Server</a> ·
+  <a href="#privacy-and-security">Privacy</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
 
-The original author of this extension is "saucettv". This extension will always stay donation- and referral-link free.
+Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. The extension sends the player's playlist request to a small server, the server fetches the playlist with a Twitch account that has Turbo, and that playlist has no ads in it. The video itself still comes straight from Twitch.
 
-# Available Browsers
-- [Firefox](https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/)
-- [Chrome](https://chrome.google.com/webstore/detail/twitch-adblock/ljhnljhabgjcihjoihakgdiicdjncpkd?hl=en&authuser=0)
-- [Edge](https://microsoftedge.microsoft.com/addons/detail/twitch-adblock/ebopkbdmemhbmhemdgajhagjgeiffhik)
+In our tests, Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. A playlist fetched with a Turbo account avoids the problem.
 
-# Manual Installation Steps for Chrome
-**NOTE: This is NOT RECOMMENDED, you WILL NOT get auto-updates**
-- [Download the latest .ZIP Archive](https://github.com/cleanlock/VideoAdBlockForTwitch/archive/refs/heads/master.zip)
-- Extract the ZIP Archive
-- Open up Chrome and in your Web Browser URL, enter: `chrome://extensions`
-- Enable the `Developer Mode` toggle, found in the top right of this view (typically) of the extensions page in your browser.
-- Click `Load unpacked Extension`
-- Navigate into the extracted folder from the ZIP Archive and select the folder `chrome`.
+<p align="center">
+  <img src="assets/popup.png" alt="The extension popup: active, paused and server unreachable" width="100%">
+</p>
 
-# Discord
-- https://discord.gg/PSgWqf3v8V
+## How it works
 
-# Changelog
-- v5.3.5
-    - `removed the URL grabber, Amazon referral link and Donation-Stuff from the original coder`
-- v5.3.6
-    - `updated manifest.json`
-- v5.3.7
-    - `updated to Manifest v3`
-- v5.3.8
-    - `updated extension menu`
-    - `added GitHub & Discord link to the extension menu`
-- v5.3.9
-    - `fixed "Show/Hide 'Blocking Ads'-message logic`
-- v5.4.0 (Chrome) / v5.4.1 (Firefox)
-    - `applied fix for the 360p quality issue` (thanks [@pixeltris](https://github.com/pixeltris))
-- v5.5.0
-    - `Added proxies/embeds in order to fight the purple screen "Commercial break"` (thanks to [@pixeltris](https://github.com/pixeltris))
-- v5.5.0
-    - `Updated Logos etc.`)
-- v5.7.0
-    - `Added Adblock-Timer` (thanks to [@GODrums](https://github.com/GODrums))
+```mermaid
+sequenceDiagram
+    participant P as Twitch player
+    participant S as Playlist server
+    participant T as Twitch
+    P->>S: playlist request (redirected by the extension)
+    S->>T: fetch playlist with a Turbo account
+    T-->>S: playlist without ads
+    S-->>P: playlist
+    P->>T: download video segments directly
+```
 
-# Credits
-- [@saucettv](https://github.com/saucettv) (original Author)
-- [@mikirobles](https://github.com/mikirobles) (removed Donation/Amazon stuff)
-- [@pwltr](https://github.com/pwltr) (added the GPL-License & helped with updating to Manifest v3)
-- [@HatterTheMadd](https://github.com/hatterthemadd) (helped with updating to Manifest v3)
-- [@kdjmonaghan](https://github.com/kdjmonaghan) (added clearer install instructions for less advanced users)
+- The extension only redirects one request, the stream playlist from `usher.ttvnw.net`. It does not touch the page.
+- If the server is down or its account stops looking ad-free, the extension steps aside and Twitch plays as usual, with ads, instead of breaking.
+- The extension's static rules also block a few ad and tracker domains.
+
+## Quick start
+
+1. **Start the server.** You need a Twitch account with Turbo and Docker.
+   ```sh
+   git clone https://github.com/muleyo/VideoAdBlockForTwitch.git
+   cd VideoAdBlockForTwitch
+   cp .env.example .env        # put the account's auth-token cookie into TWITCH_AUTH_TOKEN
+   docker compose --profile quick up --build
+   ```
+   The `quick` profile prints a temporary `https://….trycloudflare.com` address in the logs. For a permanent address see [Run the server](#run-the-server).
+2. **Install the extension** from the `chrome` or `firefox` folder, see [below](#install-the-extension).
+3. **Enter the server address** in the extension popup under Server, then reload your Twitch tabs.
+
+The status card in the popup shows whether the server answers and whether it is serving ad-free playlists.
+
+## Install the extension
+
+Load the extension from its folder.
+
+**Chrome, Edge, Brave, Helium and other Chromium browsers**
+
+1. Download or clone this repository.
+2. Open `chrome://extensions` (or your browser's equivalent) and switch on Developer mode.
+3. Click Load unpacked and select the `chrome` folder.
+
+**Firefox 140 or newer**
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click Load Temporary Add-on and select `firefox/manifest.json`.
+3. Temporary add-ons are removed when Firefox restarts. A permanent install needs a signed build, or Firefox Developer Edition / Nightly with `xpinstall.signatures.required` set to `false`.
+
+Turn other Twitch ad blockers off while you use this one, they get in each other's way.
+
+## Run the server
+
+The server needs a Twitch account with Turbo. Its `auth-token` cookie goes into `TWITCH_AUTH_TOKEN`. Using one account for several people may go against Twitch's terms. That is your decision and your account.
+
+### Docker
+
+```sh
+cp .env.example .env
+```
+
+Fill in `.env`, then pick one:
+
+| Profile | Command | Address |
+| --- | --- | --- |
+| `named` | `docker compose --profile named up -d --build` | Stable. Create a named Cloudflare tunnel, point its public hostname at `http://server:8787`, and put the tunnel token in `TUNNEL_TOKEN` and the public address in `PUBLIC_URL`. Needs a domain on Cloudflare. |
+| `quick` | `docker compose --profile quick up --build` | Random `trycloudflare.com` address that changes on every restart, limited to 200 in-flight requests, no uptime guarantee. For testing only. |
+
+The server container publishes no port, only the tunnel reaches it. It runs as an unprivileged user with a read-only filesystem and no extra capabilities.
+
+### Without Docker
+
+```sh
+TWITCH_AUTH_TOKEN=... node server/server.mjs
+```
+
+Node 18 or newer, no dependencies. It listens on `127.0.0.1:8787`. Twitch's player only accepts https playlist addresses, so playback needs an https address in front of it, for example `cloudflared tunnel --url http://127.0.0.1:8787`. Plain `http://127.0.0.1` is only good for checking `/health`. Without a token the server fetches as a logged-out viewer and ads will appear.
+
+### Settings
+
+All optional. A value that is not a positive number stops the server at startup.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TWITCH_AUTH_TOKEN` | none | `auth-token` cookie of the Turbo account |
+| `PUBLIC_URL` | from request | Base address written into playlists, for example `https://example.com` |
+| `TRUST_PROXY` | `false` | Take the client IP from `CF-Connecting-IP`. Only set it when the server is reachable solely through the tunnel (the compose file does) |
+| `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address (the image sets `HOST=0.0.0.0`) |
+| `SUPPORTED_CODECS` | `h264` | Codecs requested from Twitch |
+| `RATE_PER_SEC` | `20` | Requests per second per client (IPv6 counted per /64), burst is twice that |
+| `CHANNELS_PER_IP` | `20` | Distinct channels one client may open per minute |
+| `MAX_CHANNELS` | `1000` | Streams kept in memory, least recently used is dropped |
+| `UPSTREAM_MASTER_PER_SEC` | `20` | Requests to Twitch for new streams, all clients together |
+| `UPSTREAM_MEDIA_PER_SEC` | `150` | Playlist refresh requests to Twitch, all clients together |
+| `LIVENESS_INTERVAL_SEC` | `60` | A cached stream nobody has fetched for this long is probed |
+| `LIVENESS_BATCH` | `100` | Most streams probed per sweep |
+| `NEGATIVE_TTL_SEC` | `5` | How long an offline channel is remembered |
+| `REQUIRE_TURBO` | `true` | `false` keeps `/health` green even if the account does not look ad-free |
+
+### How the server behaves
+
+- **Caching.** One session per live channel, playlists cached for about 1.5 seconds, so many viewers cost Twitch one request.
+- **Liveness.** Cached streams that nobody is fetching are probed. A stream that has ended (404/410, `#EXT-X-ENDLIST`, expired session) or fails three probes in a row is dropped, and the next request for that streamer caches it again.
+- **Health.** `GET /health` returns 503 when the account's tokens stop looking ad-free. The extension checks it every 30 seconds.
+- **Limits.** Per-client rate and channel limits, separate global caps for new streams and playlist refreshes, and an 8 second timeout on every request to Twitch.
+- **Only Twitch.** The server only contacts `*.ttvnw.net` and `*.twitch.tv`, whatever a playlist says, and removes the requester's IP address that Twitch puts into playlists.
+
+Run the tests with `node --test --test-force-exit server/` (Node 22 or newer). They start the real server against a mocked Twitch.
+
+## Privacy and security
+
+- The extension sends the channel name you open, and your IP address, to the server you configured. It sends no login, cookies or page content. Run your own server or only use one you trust.
+- The server logs channel names but no IP addresses.
+- Anyone who knows the server address can use the account's playlists. There is no login on the server, and since this repository is public, an address built into the extension is public too. Put Cloudflare rate-limiting or WAF rules in front, and watch the account.
+- CORS is open (`*`). The extension redirects the player's request, and the browser then sends `Origin: null`, so an origin allow-list would break playback.
+- The Turbo token lives only in the server's environment. It is sent to `gql.twitch.tv` and nowhere else.
+
+## Troubleshooting
+
+| Problem | Likely cause |
+| --- | --- |
+| The popup says "Server unreachable" | The server is not running or the address is wrong. Open `<address>/health`, it should say `ok`. |
+| "Server needs attention" | `/health` returned 503: the account's token was refused or no longer has Turbo. Check the server log for a line starting `account:`. |
+| The video never loads and the console mentions "local network access" | Chromium blocks twitch.tv from reaching `127.0.0.1`. Use an https address, for example a tunnel. |
+| The video stops after one playlist with `http://127.0.0.1` | Twitch's player only accepts https playlist addresses. Use an https address. |
+| Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream. The last kind is not covered. |
+| Nothing happens after changing the address | Reload your Twitch tabs. |
+
+## Development
+
+```
+chrome/    Chromium extension (Manifest V3)
+firefox/   Firefox extension (Manifest V3, Firefox 140+)
+server/    Playlist server, Dockerfile and tests
+assets/    Logo and README images
+```
+
+The extension is a single declarativeNetRequest redirect plus a popup. `chrome/` and `firefox/` share the same code, only the manifests differ.
+
+## Support the project
+
+Running the server costs money, and a Turbo account is a subscription. If the extension is useful to you, you can chip in:
+
+[**Donate**](https://pay.muleyo.dev/?donation=true)
+
+Questions and help: [Discord](https://discord.gg/PSgWqf3v8V).
+
+## License
+
+[GPL-3.0](LICENSE)
