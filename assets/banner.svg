@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#131c3a"/>
+    </linearGradient>
+    <linearGradient id="icon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3a6"/>
+      <stop offset="1" stop-color="#3b5bf6"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".3"/>
+      <stop offset=".55" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3a6"/>
+      <stop offset="1" stop-color="#6d8bff"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.15" cy="0.2" r="0.6">
+      <stop offset="0" stop-color="#22d3a6" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#22d3a6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.95" cy="0.9" r="0.6">
+      <stop offset="0" stop-color="#3b5bf6" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#3b5bf6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <rect width="1280" height="360" fill="url(#glowA)"/>
+  <rect width="1280" height="360" fill="url(#glowB)"/>
+
+  <g transform="translate(120 100) scale(1.2)">
+    <rect width="128" height="128" rx="30" fill="url(#icon)"/>
+    <rect width="128" height="128" rx="30" fill="url(#shine)"/>
+    <path d="M44 33 L84 56 L44 79 Z" fill="#fff" stroke="#fff" stroke-width="11" stroke-linejoin="round"/>
+    <circle cx="92" cy="92" r="22" fill="#0b1020"/>
+    <circle cx="92" cy="92" r="17" fill="#22d3a6"/>
+    <path d="M83.5 92.5 L89.5 98.5 L101 86" fill="none" stroke="#0b1020" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <g font-family="'Noto Sans', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+    <text x="320" y="178" font-size="84" font-weight="700" fill="#ffffff">Twitch Adblock</text>
+    <text x="322" y="232" font-size="30" fill="#9aa4c2">Ad-free Twitch streams. No ad breaks.</text>
+    <rect x="322" y="262" width="120" height="6" rx="3" fill="url(#word)"/>
+  </g>
+</svg>
