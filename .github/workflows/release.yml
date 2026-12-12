@@ -1,10 +1,16 @@
 name: Release
 
-# Push a tag like v6.0.1 to build the Chrome and Firefox packages and publish them as a GitHub release.
+# Push a tag like 6.0.1 or v6.0.1 to build the Chrome and Firefox packages and publish them as a GitHub release.
 # The tag must match "version" in chrome/manifest.json and firefox/manifest.json.
+# Actions -> Release -> Run workflow builds an existing tag again (use the main branch's workflow, enter the tag).
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '[0-9]*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and release, for example 6.0.0
+        required: true
 
 permissions:
   contents: write
@@ -13,11 +19,15 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_REPO: ${{ github.repository }}
       # optional: with both set, the Firefox build is also signed by Mozilla (unlisted) and attached as an .xpi
       AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
       AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -25,11 +35,11 @@ jobs:
 
       - name: Check that the tag matches both manifests
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           for browser in chrome firefox; do
             found=$(jq -r .version "$browser/manifest.json")
             if [ "$found" != "$VERSION" ]; then
-              echo "::error::$browser/manifest.json says $found but the tag is $GITHUB_REF_NAME"
+              echo "::error::$browser/manifest.json says $found but the tag is $TAG"
               exit 1
             fi
           done
@@ -61,6 +71,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=""
-          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes $flags
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # a release for this tag already exists (for example created in the web UI): attach the files to it
+            gh release upload "$TAG" dist/* --clobber
+          else
+            flags=""
+            case "$TAG" in *-*) flags="--prerelease" ;; esac
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes $flags
+          fi
