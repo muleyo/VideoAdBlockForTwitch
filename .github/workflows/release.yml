@@ -1,0 +1,66 @@
+name: Release
+
+# Push a tag like v6.0.1 to build the Chrome and Firefox packages and publish them as a GitHub release.
+# The tag must match "version" in chrome/manifest.json and firefox/manifest.json.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # optional: with both set, the Firefox build is also signed by Mozilla (unlisted) and attached as an .xpi
+      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Check that the tag matches both manifests
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          for browser in chrome firefox; do
+            found=$(jq -r .version "$browser/manifest.json")
+            if [ "$found" != "$VERSION" ]; then
+              echo "::error::$browser/manifest.json says $found but the tag is $GITHUB_REF_NAME"
+              exit 1
+            fi
+          done
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Server tests
+        run: node --test --test-force-exit server/
+
+      - name: Lint the Firefox extension
+        run: npx --yes web-ext@10.10.0 lint --source-dir firefox
+
+      - name: Build packages
+        run: |
+          mkdir dist
+          (cd chrome && zip -r -X "../dist/twitch-adblock-chrome-$VERSION.zip" . -x '.*')
+          npx --yes web-ext@10.10.0 build --source-dir firefox --artifacts-dir dist --filename "twitch-adblock-firefox-$VERSION.zip"
+
+      - name: Sign the Firefox build
+        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        run: |
+          npx --yes web-ext@10.10.0 sign --source-dir firefox --artifacts-dir signed --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          mv signed/*.xpi "dist/twitch-adblock-firefox-$VERSION.xpi"
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes $flags
