@@ -1,0 +1,17 @@
+{
+    "default_locale": "en-US",
+    "name": { "en-US": "Twitch Adblock" },
+    "summary": { "en-US": "Plays Twitch streams without ad breaks, using a Turbo-backed playlist server." },
+    "description": {
+        "en-US": "Twitch Adblock plays Twitch streams without ad breaks. It does not block ads inside the page. The extension sends the player's stream playlist request to a small playlist server, the server fetches the playlist with a Twitch account that has Turbo, and that playlist has no ads in it. The video itself still comes straight from Twitch.\n\n**No setup needed.** The extension uses the server at adblock.muleyo.dev by default. The server is open source, so you can also run your own with Docker or Node and enter its address in the popup.\n\n**What is sent:** the channel name you open and your IP address go to that server (adblock.muleyo.dev unless you set another). No login, cookies or page content are sent. If the server is unreachable or its account stops serving ad-free playlists, the extension steps aside and Twitch plays as usual.\n\n**Popup:** an on/off switch, a live status of the server, a button to reload your Twitch tabs and the server address.\n\nOpen source under the GPL-3.0."
+    },
+    "categories": { "firefox": ["photos-music-videos"] },
+    "homepage": { "en-US": "https://github.com/muleyo/VideoAdBlockForTwitch" },
+    "support_url": { "en-US": "https://github.com/muleyo/VideoAdBlockForTwitch/issues" },
+    "requires_payment": true,
+    "version": {
+        "license": "GPL-3.0-only",
+        "approval_notes": "The extension has one job: a declarativeNetRequest redirect that sends the Twitch player's stream playlist request (https://usher.ttvnw.net/api/v2/channel/hls/<channel>.m3u8) to a server whose address the user can set in the popup (default https://adblock.muleyo.dev, which the author runs). The server is in the server/ folder of https://github.com/muleyo/VideoAdBlockForTwitch (Node, no dependencies). It fetches the playlist with a Twitch account that has Turbo. There is no minified or generated code, the add-on is plain JavaScript, HTML and CSS.\n\nHow to test: run `node server/server.mjs`. Without TWITCH_AUTH_TOKEN it fetches as a logged-out viewer, so ads still appear, but the redirect and the popup's status card can be observed. Open a live channel on twitch.tv and the playlist request goes to the server. In our tests Twitch's player only accepts https playlist addresses, so full playback needs an https address in front of the server, for example `cloudflared tunnel --url http://127.0.0.1:8787`. The extension removes its redirect on its own when the server's /health endpoint is unreachable or returns 503.\n\nData: the channel name and the requester's IP address go to the configured server, declared as browsingActivity in data_collection_permissions. requires_payment is set because the server needs a Twitch Turbo account, which the author provides for the default server.",
+        "release_notes": { "en-US": "See https://github.com/muleyo/VideoAdBlockForTwitch/releases for the changes in this version." }
+    }
+}
