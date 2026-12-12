@@ -1,41 +1,46 @@
 {
-    "description": "Blocks Ads on Twitch.tv.",
-    "manifest_version": 2,
+    "description": "Plays Twitch streams without ads, using a playlist server you run.",
+    "manifest_version": 3,
     "name": "Twitch Adblock",
-    "version": "5.6.0",
+    "version": "6.0.0",
     "icons": {
+        "16": "icons/twitch-adblock-16x16.png",
+        "32": "icons/twitch-adblock-32x32.png",
         "48": "icons/twitch-adblock-48x48.png",
-        "96": "icons/twitch-adblock-96x96.png"
+        "96": "icons/twitch-adblock-96x96.png",
+        "128": "icons/twitch-adblock-128x128.png"
     },
-    "browser_action": {
-        "default_icon": "icons/twitch-adblock-32x32.png",
+    "action": {
+        "default_icon": {
+            "16": "icons/twitch-adblock-16x16.png",
+            "32": "icons/twitch-adblock-32x32.png"
+        },
         "default_title": "Twitch Adblock",
         "default_popup": "popup/index.html"
     },
     "options_ui": {
         "page": "popup/index.html",
-        "browser_style": false,
-        "chrome_style": false
+        "browser_style": false
     },
-    "permissions": [
-        "webRequest",
-        "webRequestBlocking",
-        "storage",
-        "https://*.twitch.tv/*",
-        "https://*.amazon-adsystem.com/*", "https://cdn.krxd.net/*", "https://script.ioam.de/iam.js", "https://edge.quantserve.com/quant.js", "https://ddacn6pr5v0tl.cloudfront.net/custom-moat-video-native.min.js", "https://d2v02itv0y9u9t.cloudfront.net/dist/1.0.5/v6s.js", "https://*.imrworldwide.com/*", "https://countess.twitch.tv/*", "https://*.scorecardresearch.com/*", "https://www.googletagservices.com/tag/js/gpt.js", "*://*.branch.io/*", "*://comscore.com/*"
-    ],
+    "permissions": ["declarativeNetRequest", "storage", "alarms"],
+    "host_permissions": ["https://usher.ttvnw.net/*", "https://*.twitch.tv/*"],
+    "declarative_net_request": {
+        "rule_resources": [{
+            "id": "ruleset_1",
+            "enabled": true,
+            "path": "block_rules.json"
+        }]
+    },
     "browser_specific_settings": {
         "gecko": {
             "id": "{c961a5ba-dc89-44e9-9e52-93318dd95378}",
-            "strict_min_version": "57.0"
+            "strict_min_version": "140.0",
+            "data_collection_permissions": {
+                "required": ["browsingActivity"]
+            }
         }
     },
     "background": {
         "scripts": ["background.js"]
-    },
-    "content_scripts": [{
-        "matches": ["https://*.twitch.tv/*"],
-        "run_at": "document_start",
-        "js": ["content.js"]
-    }]
+    }
 }

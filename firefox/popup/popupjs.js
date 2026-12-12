@@ -1,58 +1,71 @@
 'use strict';
 
-const isChromium = typeof window.chrome !== 'undefined';
-const isFirefox = typeof window.browser !== 'undefined';
-const browser = isFirefox ? window.browser : window.chrome;
+// Keep in sync with background.js.
+const DEFAULT_SERVER = 'http://127.0.0.1:8787';
+const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 
-var onOff = document.querySelector('input[name=checkbox_ad]');
-var blockingMessage = document.querySelector('input[name=checkbox_ad_msg]');
-var forcedQuality = document.querySelector('select[name=dropdown_forced_quality]');
-var proxy = document.querySelector('select[name=dropdown_proxy]');
-var proxyQuality = document.querySelector('select[name=dropdown_proxy_quality]');
+const onOff = document.querySelector('input[name=checkbox_ad]');
+const serverUrl = document.querySelector('input[name=server_url]');
+const status = document.getElementById('status');
+const title = document.getElementById('status-title');
+const detail = document.getElementById('status-detail');
+const reload = document.getElementById('reload');
 
-var allSettingsElements = [onOff,blockingMessage,forcedQuality,proxy,proxyQuality];
+document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
 
-for (var i = 0; i < allSettingsElements.length; i++) {
-    if (allSettingsElements[i]) {
-        allSettingsElements[i].addEventListener('change', function() {
-            saveOptions();
-        });
+function show(state, heading, text) {
+    status.dataset.state = state;
+    title.textContent = heading;
+    detail.textContent = text;
+}
+
+async function refreshStatus() {
+    const { onOffTTV, serverUrlTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV']);
+    const stored = (serverUrlTTV || '').replace(/\/+$/, '');
+    const server = SERVER_RE.test(stored) ? stored : DEFAULT_SERVER;
+    const host = new URL(server).host;
+    if (onOffTTV === 'false') {
+        show('off', 'Paused', 'Twitch plays as usual.');
+        return;
+    }
+    show('checking', 'Checking server', host);
+    try {
+        const res = await fetch(server + '/health', { signal: AbortSignal.timeout(3000), cache: 'no-store' });
+        if (res.ok) show('on', 'Active', 'Ad-free playback via ' + host);
+        else show('warn', 'Server needs attention', 'Twitch plays as usual until it recovers. ' + host);
+    } catch {
+        show('warn', 'Server unreachable', 'Twitch plays as usual. ' + host);
     }
 }
 
-function saveOptions() {
-    chrome.storage.local.set({onOffTTV: onOff.checked ? 'true' : 'false'});
-    chrome.storage.local.set({blockingMessageTTV: blockingMessage.checked ? 'true' : 'false'});
-    //chrome.storage.local.set({forcedQualityTTV: forcedQuality.options[forcedQuality.selectedIndex].text});
-    chrome.storage.local.set({proxyTTV: proxy.options[proxy.selectedIndex].text});
-    chrome.storage.local.set({proxyQualityTTV: proxyQuality.options[proxyQuality.selectedIndex].text});
-}
+onOff.addEventListener('change', () => {
+    chrome.storage.local.set({ onOffTTV: onOff.checked ? 'true' : 'false' });
+});
 
-function restoreOptions() {
-    restoreToggle('onOffTTV', onOff);
-    restoreToggle('blockingMessageTTV', blockingMessage);
-    //restoreDropdown('forcedQualityTTV', forcedQuality);
-    restoreDropdown('proxyTTV', proxy);
-    restoreDropdown('proxyQualityTTV', proxyQuality);
-}
+serverUrl.addEventListener('change', () => {
+    const value = serverUrl.value.trim().replace(/\/+$/, '');
+    if (value === '' || SERVER_RE.test(value)) {
+        serverUrl.classList.remove('invalid');
+        chrome.storage.local.set({ serverUrlTTV: value });
+    } else {
+        serverUrl.classList.add('invalid');
+    }
+});
 
-function restoreToggle(name, toggle) {
-    chrome.storage.local.get([name], function(result) {
-        if (result[name]) {
-            toggle.checked = result[name] == 'true';
-        }
-    });
-}
+reload.addEventListener('click', async () => {
+    const tabs = await chrome.tabs.query({ url: 'https://*.twitch.tv/*' });
+    tabs.forEach((tab) => chrome.tabs.reload(tab.id));
+    const label = reload.textContent;
+    reload.textContent = tabs.length ? `Reloaded ${tabs.length} tab${tabs.length > 1 ? 's' : ''}` : 'No Twitch tabs open';
+    setTimeout(() => (reload.textContent = label), 2000);
+});
 
-function restoreDropdown(name, dropdown) {
-    chrome.storage.local.get([name], function(result) {
-        if (result[name]) {
-            var items = Array.from(dropdown.options).filter(item => item.text == result[name]);
-            if (items.length == 1) {
-                dropdown.selectedIndex = items[0].index;
-            }
-        }
-    });
-}
+chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.onOffTTV || changes.serverUrlTTV)) refreshStatus();
+});
 
-document.addEventListener('DOMContentLoaded', restoreOptions);
+chrome.storage.local.get(['onOffTTV', 'serverUrlTTV'], (result) => {
+    if (result.onOffTTV) onOff.checked = result.onOffTTV == 'true';
+    serverUrl.value = result.serverUrlTTV || '';
+    refreshStatus();
+});
