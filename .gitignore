@@ -1,3 +1,6 @@
 _metadata
 .vs
 *.bak
+.env
+.env.*
+!.env.example
