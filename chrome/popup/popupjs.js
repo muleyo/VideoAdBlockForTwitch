@@ -11,7 +11,9 @@ const title = document.getElementById('status-title');
 const detail = document.getElementById('status-detail');
 const reload = document.getElementById('reload');
 
-document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
+// The manifests carry 0.0.0; the release workflow sets the real version.
+const version = chrome.runtime.getManifest().version;
+document.getElementById('version').textContent = version === '0.0.0' ? 'dev build' : 'v' + version;
 
 function show(state, heading, text) {
     status.dataset.state = state;

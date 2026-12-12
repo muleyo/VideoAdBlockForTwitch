@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like 6.0.1 or v6.0.1 to build the Chrome and Firefox packages and publish them as a GitHub release.
-# The tag must match "version" in chrome/manifest.json and firefox/manifest.json.
+# The version in both manifests is set from the tag during the build, so the tag must be a plain version number.
 # Actions -> Release -> Run workflow builds an existing tag again (use the main branch's workflow, enter the tag).
 on:
   push:
@@ -14,6 +14,11 @@ on:
 
 permissions:
   contents: write
+
+# Two runs for the same tag (for example a tag push and a manual run) must not upload the same version to Mozilla at once.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -33,15 +38,16 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check that the tag matches both manifests
+      - name: Set the version from the tag
         run: |
           VERSION="${TAG#v}"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+(\.[0-9]+){0,3}$'; then
+            echo "::error::Tag $TAG is not a version number such as 6.0.1 or v6.0.1"
+            exit 1
+          fi
           for browser in chrome firefox; do
-            found=$(jq -r .version "$browser/manifest.json")
-            if [ "$found" != "$VERSION" ]; then
-              echo "::error::$browser/manifest.json says $found but the tag is $TAG"
-              exit 1
-            fi
+            jq --indent 4 --arg v "$VERSION" '.version = $v' "$browser/manifest.json" > "$browser/manifest.tmp"
+            mv "$browser/manifest.tmp" "$browser/manifest.json"
           done
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
@@ -57,12 +63,20 @@ jobs:
           (cd chrome && zip -r -X "../dist/twitch-adblock-chrome-$VERSION.zip" . -x '.*')
           npx --yes web-ext@10.10.0 build --source-dir firefox --artifacts-dir dist --filename "twitch-adblock-firefox-$VERSION.zip"
 
+      # Mozilla never accepts a version number twice, even after it was deleted, so a signing problem must not
+      # block the release itself: the zips are published either way.
       - name: Sign the Firefox build
+        id: sign
         if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        continue-on-error: true
         run: |
           npx --yes web-ext@10.10.0 sign --source-dir firefox --artifacts-dir signed --channel unlisted \
             --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
           mv signed/*.xpi "dist/twitch-adblock-firefox-$VERSION.xpi"
+
+      - name: Warn when signing failed
+        if: steps.sign.outcome == 'failure'
+        run: echo "::warning::Signing with Mozilla failed, the release has the unsigned Firefox zip only. Mozilla does not accept a version number again once it was uploaded, so retrying needs a new version."
 
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt
@@ -75,7 +89,5 @@ jobs:
             # a release for this tag already exists (for example created in the web UI): attach the files to it
             gh release upload "$TAG" dist/* --clobber
           else
-            flags=""
-            case "$TAG" in *-*) flags="--prerelease" ;; esac
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes $flags
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes
           fi

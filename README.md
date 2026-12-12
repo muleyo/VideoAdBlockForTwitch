@@ -168,6 +168,8 @@ assets/    Logo and README images
 
 The extension is a single declarativeNetRequest redirect plus a popup. `chrome/` and `firefox/` share the same code, only the manifests differ.
 
+To release, push a tag that is a plain version number, for example `git tag v6.0.2 && git push origin v6.0.2`. The workflow sets the version in both manifests from the tag, builds the Chrome and Firefox packages and publishes them as a GitHub release. The manifests in the repository carry the placeholder `0.0.0` and are never edited by hand, so an unpacked install from the repository shows as a dev build.
+
 ## Support the project
 
 Running the server costs money, and a Turbo account is a subscription. If the extension is useful to you, you can chip in:
