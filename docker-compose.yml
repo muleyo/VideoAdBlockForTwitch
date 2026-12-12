@@ -6,6 +6,9 @@ services:
       TWITCH_AUTH_TOKEN: ${TWITCH_AUTH_TOKEN:?set TWITCH_AUTH_TOKEN in .env}
       PUBLIC_URL: ${PUBLIC_URL:-}
       TRUST_PROXY: "true"
+    # nothing is logged (the server writes no logs; this also drops startup errors, see README)
+    logging:
+      driver: none
     # not published to the host: only the tunnel container can reach it
     expose:
       - "8787"
@@ -22,6 +25,9 @@ services:
     image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     command: tunnel --no-autoupdate run
+    # cloudflared's error logs can include request paths, so keep none
+    logging:
+      driver: none
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     cap_drop: [ALL]

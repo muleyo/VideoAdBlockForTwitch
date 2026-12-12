@@ -97,15 +97,12 @@ const scrub = (text) => text.replaceAll('\u0000', '').split('\n').filter((l) => 
 
 // What the last access token said about the account. /health goes red when the account stops looking ad-free,
 // which makes the extension step aside instead of serving viewers a playlist with ads.
-const account = { adFree: true, detail: 'not checked', at: 0 };
+const account = { adFree: true, refused: false };
 function noteToken(value) {
     if (!AUTH) return;
     try {
         const t = JSON.parse(value);
-        const adFree = t.turbo === true || t.show_ads === false;
-        const detail = `turbo=${t.turbo} show_ads=${t.show_ads} logged_in=${t.user_id != null}`;
-        if (adFree !== account.adFree || account.at === 0) console.log(`account: ${adFree ? 'ad-free' : 'NOT ad-free'} (${detail})`);
-        Object.assign(account, { adFree, detail, at: Date.now() });
+        Object.assign(account, { adFree: t.turbo === true || t.show_ads === false, refused: false });
     } catch {}
 }
 
@@ -122,9 +119,7 @@ async function requestToken(channel) {
     const spat = json?.data?.streamPlaybackAccessToken;
     if (spat?.value) noteToken(spat.value);
     else if (AUTH && (res.status === 401 || res.status === 403 || json?.errors)) {
-        const detail = `token refused (HTTP ${res.status})`;
-        if (account.adFree) console.log('account: NOT ad-free (' + detail + ')');
-        Object.assign(account, { adFree: false, detail, at: Date.now() });
+        Object.assign(account, { adFree: false, refused: true });
     }
     return { spat, json };
 }
@@ -165,7 +160,6 @@ async function fetchMaster(channel) {
             ? slot(line.trim())
             : line.replace(/URI="(https:\/\/[^"]+)"/g, (_, u) => `URI="${slot(u)}"`)))
         .join('\n');
-    console.log(`${channel}: master refreshed, ${urls.length} playlists`);
     return { template, urls, expiresAt };
 }
 
@@ -234,7 +228,7 @@ async function getMedia(channel, index) {
         if (e.master === master) e.media.set(index, { at: Date.now(), text });
         e.lastOk = Date.now();
         e.failures = 0;
-        if (/#EXT-X-ENDLIST/.test(text)) drop(channel, e, 'stream ended');
+        if (/#EXT-X-ENDLIST/.test(text)) drop(channel, e);
         return text;
     })();
     e.media.set(index, { at: hit?.at ?? 0, text: hit?.text, pending });
@@ -332,7 +326,6 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
         }
         return send(404, 'not found');
     } catch (err) {
-        if (!err.status) console.log('error:', err.name === 'TimeoutError' ? 'upstream timeout' : err.name);
         return send(err.status || 502, err.status ? err.message : 'upstream error');
     }
 });
@@ -340,10 +333,8 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
 // Liveness: a cached stream that nobody has fetched lately is probed with one playlist request. Ended streams (404/410,
 // ENDLIST, expired token) are dropped; the next viewer request caches them again. Streams that viewers are polling are
 // alive by definition and are skipped. Inconclusive probes (5xx, timeouts) drop a stream after three in a row.
-function drop(name, e, why) {
-    if (channels.get(name) !== e) return;
-    channels.delete(name);
-    console.log(`${name}: ${why}, dropped from cache`);
+function drop(name, e) {
+    if (channels.get(name) === e) channels.delete(name);
 }
 async function probe(name, e) {
     const master = e.master;
@@ -353,19 +344,19 @@ async function probe(name, e) {
         res = await upstream(master.urls[0], {}, 'media');
     } catch (err) {
         if (err.status === 503) return; // our own request budget ran out, says nothing about the stream
-        if (++e.failures >= 3) drop(name, e, 'unreachable');
+        if (++e.failures >= 3) drop(name, e);
         return;
     }
     e.checkedAt = Date.now();
     if (res.status === 200) {
-        if (/#EXT-X-ENDLIST/.test(await res.text())) return drop(name, e, 'stream ended');
+        if (/#EXT-X-ENDLIST/.test(await res.text())) return drop(name, e);
         e.failures = 0;
         return;
     }
     await res.body?.cancel().catch(() => {});
-    if (res.status === 404 || res.status === 410) return drop(name, e, 'stream ended');
-    if (res.status === 401 || res.status === 403) return drop(name, e, 'session expired');
-    if (++e.failures >= 3) drop(name, e, 'unreachable');
+    if (res.status === 404 || res.status === 410) return drop(name, e);
+    if (res.status === 401 || res.status === 403) return drop(name, e);
+    if (++e.failures >= 3) drop(name, e);
 }
 let probing = false;
 setInterval(async () => {
@@ -396,6 +387,9 @@ if (AUTH) {
     // Fresh account status even when nobody is watching; any channel name works for a token request.
     const check = () => requestToken('twitch').catch(() => {});
     await check();
+    // startup configuration checks only, nothing about viewers
+    if (account.refused) fail('TWITCH_AUTH_TOKEN was refused by Twitch (invalid or expired)');
+    if (!account.adFree) console.error('warning: the account does not look ad-free (no Turbo?), /health will report unhealthy');
     setInterval(check, ACCOUNT_CHECK_MS).unref();
 }
 
@@ -403,7 +397,8 @@ server.headersTimeout = 10_000;
 server.requestTimeout = 10_000;
 server.keepAliveTimeout = 5_000;
 
-process.on('unhandledRejection', (err) => console.log('unhandled:', err?.name || 'rejection'));
+// Keep serving; the server writes no logs at all.
+process.on('unhandledRejection', () => {});
 for (const sig of ['SIGTERM', 'SIGINT']) {
     process.on(sig, () => {
         server.close(() => process.exit(0));
@@ -411,7 +406,4 @@ for (const sig of ['SIGTERM', 'SIGINT']) {
     });
 }
 
-server.listen(PORT, HOST, () => {
-    console.log(`listening on http://${HOST}:${PORT}`);
-    console.log(AUTH ? 'fetching playlists with the configured account' : 'WARNING: no TWITCH_AUTH_TOKEN, fetching as a logged-out viewer (ads will appear)');
-});
+server.listen(PORT, HOST);

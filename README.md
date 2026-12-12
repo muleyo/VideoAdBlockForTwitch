@@ -97,7 +97,7 @@ Fill in `.env`, then pick one:
 | `named` | `docker compose --profile named up -d --build` | Stable. Create a named Cloudflare tunnel, point its public hostname at `http://server:8787`, and put the tunnel token in `TUNNEL_TOKEN` and the public address in `PUBLIC_URL`. Needs a domain on Cloudflare. |
 | `quick` | `docker compose --profile quick up --build` | Random `trycloudflare.com` address that changes on every restart, limited to 200 in-flight requests, no uptime guarantee. For testing only. |
 
-The server container publishes no port, only the tunnel reaches it. It runs as an unprivileged user with a read-only filesystem and no extra capabilities.
+The server container publishes no port, only the tunnel reaches it. It runs as an unprivileged user with a read-only filesystem and no extra capabilities. The server and the `named` tunnel use `logging: none`, so `docker compose logs` is empty. To see why the server refuses to start (a bad token or setting), run `docker compose run --rm server`, which prints the startup message in your terminal. The `quick` tunnel keeps its logs because the address is printed there; it is for testing only.
 
 ### Without Docker
 
@@ -141,7 +141,7 @@ Run the tests with `node --test --test-force-exit server/` (Node 22 or newer). T
 ## Privacy and security
 
 - The extension sends the channel name you open, and your IP address, to the server you configured. It sends no login, cookies or page content. Run your own server or only use one you trust.
-- The server logs channel names but no IP addresses.
+- The server writes no logs. In the Docker setup, Docker stores none either (`logging: none`). Client addresses (for rate limiting) and the list of cached streams live in memory only and are discarded when idle, within minutes. Cloudflare, which carries the traffic through the tunnel, can still see requests and addresses on its side.
 - Anyone who knows the server address can use the account's playlists. There is no login on the server, and since this repository is public, an address built into the extension is public too. Put Cloudflare rate-limiting or WAF rules in front, and watch the account.
 - CORS is open (`*`). The extension redirects the player's request, and the browser then sends `Origin: null`, so an origin allow-list would break playback.
 - The Turbo token lives only in the server's environment. It is sent to `gql.twitch.tv` and nowhere else.
@@ -151,7 +151,7 @@ Run the tests with `node --test --test-force-exit server/` (Node 22 or newer). T
 | Problem | Likely cause |
 | --- | --- |
 | The popup says "Server unreachable" | The server is not running or the address is wrong. Open `<address>/health`, it should say `ok`. |
-| "Server needs attention" | `/health` returned 503: the account's token was refused or no longer has Turbo. Check the server log for a line starting `account:`. |
+| "Server needs attention" | `/health` returned 503: the account's token was refused or no longer has Turbo. The server logs nothing at runtime, so check the account in a browser, and restart the server after changing the token. |
 | The video never loads and the console mentions "local network access" | Chromium blocks twitch.tv from reaching `127.0.0.1`. Use an https address, for example a tunnel. |
 | The video stops after one playlist with `http://127.0.0.1` | Twitch's player only accepts https playlist addresses. Use an https address. |
 | Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream. The last kind is not covered. |
