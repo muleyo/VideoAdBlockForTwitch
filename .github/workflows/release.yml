@@ -63,20 +63,33 @@ jobs:
           (cd chrome && zip -r -X "../dist/twitch-adblock-chrome-$VERSION.zip" . -x '.*')
           npx --yes web-ext@10.10.0 build --source-dir firefox --artifacts-dir dist --filename "twitch-adblock-firefox-$VERSION.zip"
 
-      # Mozilla never accepts a version number twice, even after it was deleted, so a signing problem must not
+      # Mozilla never accepts a version number twice, even after it was deleted, so a problem here must not
       # block the release itself: the zips are published either way.
-      - name: Sign the Firefox build
+      # Repository variable AMO_CHANNEL (Settings -> Secrets and variables -> Actions -> Variables):
+      #   unlisted (default): Mozilla signs the build and it is attached to the release as an .xpi
+      #   listed: the build is submitted for the public AMO listing (.github/amo-metadata.json) and goes into review;
+      #           no .xpi is produced here, the approved file is downloaded from AMO. One version can only be
+      #           uploaded once, to either channel.
+      - name: Submit the Firefox build to Mozilla
         id: sign
         if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
         continue-on-error: true
+        env:
+          AMO_CHANNEL: ${{ vars.AMO_CHANNEL || 'unlisted' }}
         run: |
-          npx --yes web-ext@10.10.0 sign --source-dir firefox --artifacts-dir signed --channel unlisted \
-            --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
-          mv signed/*.xpi "dist/twitch-adblock-firefox-$VERSION.xpi"
+          if [ "$AMO_CHANNEL" = "listed" ]; then
+            npx --yes web-ext@10.10.0 sign --source-dir firefox --artifacts-dir signed --channel listed \
+              --amo-metadata .github/amo-metadata.json --approval-timeout 0 \
+              --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+          else
+            npx --yes web-ext@10.10.0 sign --source-dir firefox --artifacts-dir signed --channel unlisted \
+              --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+            mv signed/*.xpi "dist/twitch-adblock-firefox-$VERSION.xpi"
+          fi
 
-      - name: Warn when signing failed
+      - name: Warn when the Mozilla step failed
         if: steps.sign.outcome == 'failure'
-        run: echo "::warning::Signing with Mozilla failed, the release has the unsigned Firefox zip only. Mozilla does not accept a version number again once it was uploaded, so retrying needs a new version."
+        run: echo "::warning::The Mozilla step reported a failure, check its log. The release has the unsigned Firefox zip. Mozilla does not accept a version number again once it was uploaded, so a retry needs a new version."
 
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt
