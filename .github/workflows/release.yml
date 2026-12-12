@@ -29,6 +29,12 @@ jobs:
       # optional: with both set, the Firefox build is also signed by Mozilla (unlisted) and attached as an .xpi
       AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
       AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+      # optional: with all five set, the Chrome zip is uploaded to the Chrome Web Store (see the step below)
+      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+      CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +92,47 @@ jobs:
               --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
             mv signed/*.xpi "dist/twitch-adblock-firefox-$VERSION.xpi"
           fi
+
+      # The Chrome Web Store API cannot create an item: the first upload and the store listing / privacy tabs are done by
+      # hand in the dashboard. After that every release uploads the new version here and submits it for review.
+      # Repository variable CWS_PUBLISH=false uploads only (the version then waits as a draft in the dashboard).
+      - name: Upload to the Chrome Web Store
+        id: cws
+        if: env.CWS_CLIENT_ID != '' && env.CWS_CLIENT_SECRET != '' && env.CWS_REFRESH_TOKEN != '' && env.CWS_PUBLISHER_ID != '' && env.CWS_EXTENSION_ID != ''
+        continue-on-error: true
+        env:
+          CWS_PUBLISH: ${{ vars.CWS_PUBLISH || 'true' }}
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sS https://oauth2.googleapis.com/token \
+            -d client_id="$CWS_CLIENT_ID" -d client_secret="$CWS_CLIENT_SECRET" \
+            -d refresh_token="$CWS_REFRESH_TOKEN" -d grant_type=refresh_token | jq -r '.access_token // empty')
+          [ -n "$TOKEN" ] || { echo "::error::Could not get a Google access token, check the CWS_* secrets"; exit 1; }
+          echo "::add-mask::$TOKEN"
+          ITEM="publishers/$CWS_PUBLISHER_ID/items/$CWS_EXTENSION_ID"
+          api() {
+            local out code
+            out=$(curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" "$@")
+            code=${out##*$'\n'}
+            if [ "$code" -ge 400 ]; then echo "::error::Chrome Web Store API answered HTTP $code: ${out%$'\n'*}" >&2; return 1; fi
+            printf '%s' "${out%$'\n'*}"
+          }
+          state=$(api -X POST -T "dist/twitch-adblock-chrome-$VERSION.zip" "https://chromewebstore.googleapis.com/upload/v2/$ITEM:upload" | jq -r '.uploadState // "UNKNOWN"')
+          for _ in $(seq 1 18); do
+            case "$state" in
+              *IN_PROGRESS*) sleep 10; state=$(api "https://chromewebstore.googleapis.com/v2/$ITEM:fetchStatus" | jq -r '.lastAsyncUploadState // "UNKNOWN"') ;;
+              *) break ;;
+            esac
+          done
+          echo "Chrome Web Store upload state: $state"
+          case "$state" in *SUCCEEDED*) ;; *) echo "::error::Chrome Web Store upload ended in state $state"; exit 1 ;; esac
+          if [ "$CWS_PUBLISH" = "true" ]; then
+            api -X POST "https://chromewebstore.googleapis.com/v2/$ITEM:publish" | jq -c .
+          fi
+
+      - name: Warn when the Chrome Web Store step failed
+        if: steps.cws.outcome == 'failure'
+        run: echo "::warning::The Chrome Web Store upload failed, check its log. The release has the Chrome zip, which can be uploaded by hand."
 
       - name: Warn when the Mozilla step failed
         if: steps.sign.outcome == 'failure'
