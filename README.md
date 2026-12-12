@@ -64,7 +64,7 @@ The status card in the popup shows whether the server answers and whether it is 
 
 ## Install the extension
 
-Load the extension from its folder.
+Download the zip for your browser from the [latest release](https://github.com/muleyo/VideoAdBlockForTwitch/releases/latest) and unzip it, or load the `chrome` / `firefox` folder of this repository directly.
 
 **Chrome, Edge, Brave, Helium and other Chromium browsers**
 
