@@ -17,7 +17,8 @@
 //   LIVENESS_INTERVAL_SEC    a cached stream nobody has fetched for this long gets probed; dead ones are dropped, default 60
 //   LIVENESS_BATCH           most streams probed per sweep, default 100
 //   NEGATIVE_TTL_SEC         how long an offline/unknown channel is remembered before Twitch is asked again, default 5
-//   REQUIRE_TURBO            "false" to keep /health green even if the account does not look ad-free, default true
+//   ACCOUNT_CHECK_SEC        how often the account is asked whether it has Turbo, default 600
+//   REQUIRE_TURBO            "false" to keep /health green even if the account has no Turbo, default true
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 
@@ -52,7 +53,7 @@ const MASTER_MAX_AGE = 15 * 60 * 1000;
 const MEDIA_MAX_AGE = 1500;
 const IDLE_MS = 10 * 60 * 1000;
 const UPSTREAM_TIMEOUT = 8000;
-const ACCOUNT_CHECK_MS = 10 * 60 * 1000;
+const ACCOUNT_CHECK_MS = num('ACCOUNT_CHECK_SEC', 600) * 1000;
 const MAX_RATE_KEYS = 200_000;
 const deviceId = randomBytes(16).toString('hex');
 
@@ -95,15 +96,18 @@ const upstream = (url, init = {}, kind = 'master') => {
 // Twitch puts the requester's IP into playlists (e.g. a USER-IP session-data line); never pass that on to clients.
 const scrub = (text) => text.replaceAll('\u0000', '').split('\n').filter((l) => !/USER-IP/i.test(l)).join('\n');
 
-// What the last access token said about the account. /health goes red when the account stops looking ad-free,
-// which makes the extension step aside instead of serving viewers a playlist with ads.
+// What Twitch says about the account (currentUser.hasTurbo). /health goes red when the account has no Turbo, which makes
+// the extension step aside instead of serving viewers a playlist with ads. The playback token's own "turbo" flag is not
+// used: it stays false for accounts that do have Turbo.
 const account = { adFree: true, refused: false };
-function noteToken(value) {
-    if (!AUTH) return;
-    try {
-        const t = JSON.parse(value);
-        Object.assign(account, { adFree: t.turbo === true || t.show_ads === false, refused: false });
-    } catch {}
+async function checkAccount() {
+    const headers = { 'Client-ID': CLIENT_ID, 'X-Device-Id': deviceId, Authorization: 'OAuth ' + AUTH };
+    const res = await upstream('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify({ query: '{ currentUser { hasTurbo } }' }) });
+    const json = await res.json().catch(() => null);
+    const user = json?.data?.currentUser;
+    if (user) Object.assign(account, { adFree: user.hasTurbo === true, refused: false });
+    else if (res.status === 401 || res.status === 403 || (json?.data && user === null)) Object.assign(account, { adFree: false, refused: true });
+    // anything else (network trouble, Twitch errors) says nothing about the account: keep the last answer
 }
 
 async function requestToken(channel) {
@@ -117,10 +121,6 @@ async function requestToken(channel) {
     const res = await upstream('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) });
     const json = await res.json().catch(() => null);
     const spat = json?.data?.streamPlaybackAccessToken;
-    if (spat?.value) noteToken(spat.value);
-    else if (AUTH && (res.status === 401 || res.status === 403 || json?.errors)) {
-        Object.assign(account, { adFree: false, refused: true });
-    }
     return { spat, json };
 }
 
@@ -384,12 +384,11 @@ setInterval(() => {
 }, 60_000).unref();
 
 if (AUTH) {
-    // Fresh account status even when nobody is watching; any channel name works for a token request.
-    const check = () => requestToken('twitch').catch(() => {});
+    const check = () => checkAccount().catch(() => {});
     await check();
     // startup configuration checks only, nothing about viewers
     if (account.refused) fail('TWITCH_AUTH_TOKEN was refused by Twitch (invalid or expired)');
-    if (!account.adFree) console.error('warning: the account does not look ad-free (no Turbo?), /health will report unhealthy');
+    if (!account.adFree) console.error('warning: Twitch says the account has no Turbo, /health will report unhealthy');
     setInterval(check, ACCOUNT_CHECK_MS).unref();
 }
 
