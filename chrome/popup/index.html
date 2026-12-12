@@ -1,160 +1,51 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
     <head>
         <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Twitch Adblock</title>
-        <style>
-            html,
-            body {
-                width: 340px;
-                background-color: #2a2a2a;
-            }
-            .p1 {
-                font-family: Arial, sans-serif;
-                font-size: 14px;
-                font-weight: bold;
-                color: #fff;
-                text-align: center;
-                padding-top: 0px;
-                padding-right: 30px;
-                padding-bottom: 0px;
-                padding-left: 30px;
-            }
-            .p2 {
-                font-family: Arial, sans-serif;
-                font-size: 14px;
-                font-weight: bold;
-                color: #fff;
-                text-align: left;
-                padding-top: 5px;
-                padding-right: 30px;
-                padding-bottom: 5px;
-                padding-left: 30px;
-            }
-            .switch {
-                float: right;
-                position: relative;
-                display: inline-block;
-                width: 40px;
-                height: 20px;
-            }
-            .switch input {
-                opacity: 0;
-                width: 0;
-                height: 0;
-            }
-            .slider {
-                position: absolute;
-                cursor: pointer;
-                top: 0;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                background-color: #ff5c5c;
-                -webkit-transition: 0.4s;
-                transition: 0.4s;
-            }
-            .slider:before {
-                position: absolute;
-                content: "";
-                height: 14px;
-                width: 14px;
-                left: 5px;
-                bottom: 3px;
-                background-color: #fff;
-                -webkit-transition: 0.4s;
-                transition: 0.4s;
-            }
-            input:checked + .slider {
-                background-color: #4cac74;
-            }
-            input:focus + .slider {
-                box-shadow: 0 0 1px #4cac74;
-            }
-            input:checked + .slider:before {
-                -webkit-transform: translateX(18px);
-                -ms-transform: translateX(18px);
-                transform: translateX(18px);
-            }
-            .slider.round {
-                border-radius: 40px;
-            }
-
-            .slider.round:before {
-                border-radius: 50%;
-            }
-            .dropdown {
-                float: right;
-                position: relative;
-                display: inline-block;
-                width: 130px;
-                height: 20px;
-                border-radius: 40px;
-                background-color: #805ac5;
-                font-family: Arial, sans-serif;
-                font-size: 14px;
-                /*font-weight: bold;*/
-                color: #fff;
-                border: 0px;
-            }
-        </style>
+        <link rel="stylesheet" href="style.css" />
     </head>
     <body>
-        <div id="popup-content">
-            <img src="logo.png" height="100%" width="100%" alt="Twitch Adblock" />
-            <p class="p2">
-                Twitch Adblocker Off / On
+        <header class="brand">
+            <img src="logo.svg" alt="" />
+            <div>
+                <h1>Twitch Adblock</h1>
+                <p>Ad-free Twitch streams</p>
+            </div>
+        </header>
+
+        <section class="card" id="status" data-state="checking">
+            <div class="status-row">
+                <span class="dot"></span>
+                <div class="status-text">
+                    <strong id="status-title">Checking server</strong>
+                    <span id="status-detail"></span>
+                </div>
                 <label class="switch">
-                    <input type="checkbox" name="checkbox_ad" checked />
-                    <span class="slider round"></span>
+                    <input type="checkbox" name="checkbox_ad" aria-label="Turn Twitch Adblock on or off" checked />
+                    <span class="slider"></span>
                 </label>
-            </p>
-            <p class="p2">
-                "Blocking Ads" message Off / On
-                <label class="switch">
-                    <input type="checkbox" name="checkbox_ad_msg" checked />
-                    <span class="slider round"></span>
-                </label>
-            </p>
-            <!--<p class="p2">
-                Forced quality
-                <select class="dropdown" name="dropdown_forced_quality">
-                    <option>None</option>
-                    <option>Auto</option>
-                    <option>1080p</option>
-                    <option>720p</option>
-                    <option>480p</option>
-                    <option>360p</option>
-                    <option>160p</option>
-                </select>
-            </p>-->
-            <p class="p2">
-                Proxy
-                <select class="dropdown" name="dropdown_proxy">
-                    <option>None</option>
-                    <option>TTV LOL</option>
-                    <!--<option>Purple Adblock</option>-->
-                    <option>Falan</option>
-                </select>
-            </p>
-            <p class="p2">
-                Proxy quality
-                <select class="dropdown" name="dropdown_proxy_quality">
-                    <option>None</option>
-                    <option>1080p</option>
-                    <option>720p</option>
-                    <option>480p</option>
-                    <option>360p</option>
-                    <option>160p</option>
-                </select>
-            </p>
-            <p class="p2">Whenever you change a setting, you have to reload the Twitch tab(s).</p>
-            <p class="p2">Ads blocked for a total of <label id="ad_time">0h</label>.</p>
-            <p class="p2" style="text-align: center;">
-                <a href="https://github.com/cleanlock/VideoAdBlockForTwitch" target="_blank"><img src="github.png" alt="Github" height="42px" width="42px"></a>
-                <a href="https://discord.gg/PSgWqf3v8V" target="_blank"><img src="discord.png" alt="Discord" height="42px" width="42px" style="margin-left: 10px;"></a>
-            </p>
-        </div>
+            </div>
+        </section>
+
+        <button type="button" class="btn" id="reload">Reload Twitch tabs</button>
+
+        <details class="card">
+            <summary>Server</summary>
+            <div class="details-body">
+                <label class="field" for="server_url">Address</label>
+                <input type="text" id="server_url" name="server_url" placeholder="http://127.0.0.1:8787" spellcheck="false" autocomplete="off" />
+                <p class="hint">Leave empty to use the default. Use an https address for a remote server.</p>
+            </div>
+        </details>
+
+        <footer>
+            <a href="https://github.com/muleyo/VideoAdBlockForTwitch" target="_blank" rel="noopener" title="Source code on GitHub"><img src="github.png" alt="GitHub" /></a>
+            <a href="https://discord.gg/PSgWqf3v8V" target="_blank" rel="noopener" title="Discord"><img src="discord.png" alt="Discord" /></a>
+            <span id="version"></span>
+        </footer>
+
         <script src="popupjs.js"></script>
     </body>
 </html>

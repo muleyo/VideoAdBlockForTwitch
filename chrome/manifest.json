@@ -1,21 +1,28 @@
 {
-    "description": "Blocks Ads on Twitch.tv.",
+    "description": "Plays Twitch streams without ads, using a playlist server you run.",
     "manifest_version": 3,
     "name": "Twitch Adblock",
-    "version": "5.7.0",
+    "version": "6.0.0",
     "icons": {
+        "16": "icons/twitch-adblock-16x16.png",
+        "32": "icons/twitch-adblock-32x32.png",
         "48": "icons/twitch-adblock-48x48.png",
-        "96": "icons/twitch-adblock-96x96.png"
+        "96": "icons/twitch-adblock-96x96.png",
+        "128": "icons/twitch-adblock-128x128.png"
     },
     "action": {
-        "default_icon": "icons/twitch-adblock-32x32.png",
+        "default_icon": {
+            "16": "icons/twitch-adblock-16x16.png",
+            "32": "icons/twitch-adblock-32x32.png"
+        },
         "default_title": "Twitch Adblock",
         "default_popup": "popup/index.html"
     },
     "options_ui": {
         "page": "popup/index.html"
     },
-    "permissions": ["declarativeNetRequest", "storage"],
+    "permissions": ["declarativeNetRequest", "storage", "alarms"],
+    "host_permissions": ["https://usher.ttvnw.net/*", "https://*.twitch.tv/*"],
     "declarative_net_request": {
         "rule_resources": [{
             "id": "ruleset_1",
@@ -25,14 +32,5 @@
     },
     "background": {
         "service_worker": "background.js"
-    },
-    "content_scripts": [{
-        "matches": ["https://*.twitch.tv/*"],
-        "run_at": "document_start",
-        "js": ["content.js"]
-    }],
-    "web_accessible_resources": [{
-        "resources": ["remove_video_ads.js"],
-        "matches": ["https://*.twitch.tv/*"]
-    }]
+    }
 }
