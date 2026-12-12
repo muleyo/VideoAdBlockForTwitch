@@ -1,0 +1,51 @@
+services:
+  server:
+    build: ./server
+    restart: unless-stopped
+    environment:
+      TWITCH_AUTH_TOKEN: ${TWITCH_AUTH_TOKEN:?set TWITCH_AUTH_TOKEN in .env}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TRUST_PROXY: "true"
+    # not published to the host: only the tunnel container can reach it
+    expose:
+      - "8787"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 100
+
+  # Named tunnel (stable hostname). Create it in the Cloudflare dashboard, point its public hostname at http://server:8787
+  # and put its token in .env as TUNNEL_TOKEN.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 100
+    depends_on:
+      server:
+        condition: service_healthy
+    profiles: ["named"]
+
+  # Quick tunnel for testing: random trycloudflare.com address that changes on every restart.
+  # `docker compose --profile quick up`, then read the address from `docker compose logs tunnel-quick`.
+  tunnel-quick:
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://server:8787
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 100
+    depends_on:
+      server:
+        condition: service_healthy
+    profiles: ["quick"]
