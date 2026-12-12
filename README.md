@@ -49,18 +49,11 @@ sequenceDiagram
 
 ## Quick start
 
-1. **Start the server.** You need a Twitch account with Turbo and Docker.
-   ```sh
-   git clone https://github.com/muleyo/VideoAdBlockForTwitch.git
-   cd VideoAdBlockForTwitch
-   cp .env.example .env        # put the account's auth-token cookie into TWITCH_AUTH_TOKEN
-   docker compose --profile quick up --build
-   ```
-   The `quick` profile prints a temporary `https://….trycloudflare.com` address in the logs. For a permanent address see [Run the server](#run-the-server).
-2. **Install the extension** from the `chrome` or `firefox` folder, see [below](#install-the-extension).
-3. **Enter the server address** in the extension popup under Server, then reload your Twitch tabs.
+1. **Install the extension**, see [below](#install-the-extension).
+2. **Reload your Twitch tabs.** The extension uses the server at `https://adblock.muleyo.dev` by default, so there is nothing to set up.
+3. Check the popup. The status card says Active when the server answers and serves ad-free playlists.
 
-The status card in the popup shows whether the server answers and whether it is serving ad-free playlists.
+Want your own server instead? See [Run the server](#run-the-server) and enter its address in the popup under Server.
 
 ## Install the extension
 
@@ -105,7 +98,7 @@ The server container publishes no port, only the tunnel reaches it. It runs as a
 TWITCH_AUTH_TOKEN=... node server/server.mjs
 ```
 
-Node 18 or newer, no dependencies. It listens on `127.0.0.1:8787`. Twitch's player only accepts https playlist addresses, so playback needs an https address in front of it, for example `cloudflared tunnel --url http://127.0.0.1:8787`. Plain `http://127.0.0.1` is only good for checking `/health`. Without a token the server fetches as a logged-out viewer and ads will appear.
+Node 18 or newer, no dependencies. It listens on `127.0.0.1:8787`. Twitch's player only accepts https playlist addresses, so playback needs an https address in front of it, for example `cloudflared tunnel --url http://127.0.0.1:8787`, and that address goes into the extension's Server field. Plain `http://127.0.0.1` is only good for checking `/health`. Without a token the server fetches as a logged-out viewer and ads will appear.
 
 ### Settings
 
@@ -126,13 +119,14 @@ All optional. A value that is not a positive number stops the server at startup.
 | `LIVENESS_INTERVAL_SEC` | `60` | A cached stream nobody has fetched for this long is probed |
 | `LIVENESS_BATCH` | `100` | Most streams probed per sweep |
 | `NEGATIVE_TTL_SEC` | `5` | How long an offline channel is remembered |
-| `REQUIRE_TURBO` | `true` | `false` keeps `/health` green even if the account does not look ad-free |
+| `ACCOUNT_CHECK_SEC` | `600` | How often the server asks Twitch whether the account has Turbo |
+| `REQUIRE_TURBO` | `true` | `false` keeps `/health` green even if the account has no Turbo |
 
 ### How the server behaves
 
 - **Caching.** One session per live channel, playlists cached for about 1.5 seconds, so many viewers cost Twitch one request.
 - **Liveness.** Cached streams that nobody is fetching are probed. A stream that has ended (404/410, `#EXT-X-ENDLIST`, expired session) or fails three probes in a row is dropped, and the next request for that streamer caches it again.
-- **Health.** `GET /health` returns 503 when the account's tokens stop looking ad-free. The extension checks it every 30 seconds.
+- **Health.** `GET /health` returns 503 when Twitch says the account has no Turbo (it asks every `ACCOUNT_CHECK_SEC`, default 10 minutes). The extension checks it every 30 seconds.
 - **Limits.** Per-client rate and channel limits, separate global caps for new streams and playlist refreshes, and an 8 second timeout on every request to Twitch.
 - **Only Twitch.** The server only contacts `*.ttvnw.net` and `*.twitch.tv`, whatever a playlist says, and removes the requester's IP address that Twitch puts into playlists.
 
@@ -140,7 +134,7 @@ Run the tests with `node --test --test-force-exit server/*.test.mjs` (Node 22 or
 
 ## Privacy and security
 
-- The extension sends the channel name you open, and your IP address, to the server you configured. It sends no login, cookies or page content. Run your own server or only use one you trust.
+- The extension sends the channel name you open, and your IP address, to its server. By default that is `https://adblock.muleyo.dev`, run by the project. It sends no login, cookies or page content. You can point it at your own server in the popup. See [PRIVACY.md](PRIVACY.md).
 - The server writes no logs. In the Docker setup, Docker stores none either (`logging: none`). Client addresses (for rate limiting) and the list of cached streams live in memory only and are discarded when idle, within minutes. Cloudflare, which carries the traffic through the tunnel, can still see requests and addresses on its side.
 - Anyone who knows the server address can use the account's playlists. There is no login on the server, and since this repository is public, an address built into the extension is public too. Put Cloudflare rate-limiting or WAF rules in front, and watch the account.
 - CORS is open (`*`). The extension redirects the player's request, and the browser then sends `Origin: null`, so an origin allow-list would break playback.
@@ -151,7 +145,8 @@ Run the tests with `node --test --test-force-exit server/*.test.mjs` (Node 22 or
 | Problem | Likely cause |
 | --- | --- |
 | The popup says "Server unreachable" | The server is not running or the address is wrong. Open `<address>/health`, it should say `ok`. |
-| "Server needs attention" | `/health` returned 503: the account's token was refused or no longer has Turbo. The server logs nothing at runtime, so check the account in a browser, and restart the server after changing the token. |
+| Twitch still plays its own ads in Firefox | In `about:addons`, open Twitch Adblock, then Permissions, and allow access to `usher.ttvnw.net` and the `twitch.tv` sites. Also check that the add-on may run in private windows if you use one, then reload the Twitch tab. In the developer tools Network tab, filtering for `muleyo` should show `master/<channel>.m3u8` and `media/<channel>/…` requests. |
+| "Server needs attention" | `/health` returned 503: Twitch says the account has no Turbo (for example the subscription ended). The server logs nothing at runtime, so check the account in a browser, and restart the server after changing the token. |
 | The video never loads and the console mentions "local network access" | Chromium blocks twitch.tv from reaching `127.0.0.1`. Use an https address, for example a tunnel. |
 | The video stops after one playlist with `http://127.0.0.1` | Twitch's player only accepts https playlist addresses. Use an https address. |
 | Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream. The last kind is not covered. |
@@ -167,6 +162,8 @@ assets/    Logo and README images
 ```
 
 The extension is a single declarativeNetRequest redirect plus a popup. `chrome/` and `firefox/` share the same code, only the manifests differ.
+
+Firefox builds go to Mozilla in the release workflow. The repository variable `AMO_CHANNEL` picks how: `unlisted` (default) signs the build for self-distribution and attaches the `.xpi` to the release, `listed` submits it for the public addons.mozilla.org listing, using `.github/amo-metadata.json`. A version number can only be uploaded once, to one channel.
 
 To release, push a tag that is a plain version number, for example `git tag v6.0.2 && git push origin v6.0.2`. The workflow sets the version in both manifests from the tag, builds the Chrome and Firefox packages and publishes them as a GitHub release. The manifests in the repository carry the placeholder `0.0.0` and are never edited by hand, so an unpacked install from the repository shows as a dev build.
 
