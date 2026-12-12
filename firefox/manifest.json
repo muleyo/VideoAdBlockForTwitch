@@ -1,5 +1,5 @@
 {
-    "description": "Plays Twitch streams without ads, using a playlist server you run.",
+    "description": "Plays Twitch streams without ads, using a Turbo-backed playlist server.",
     "manifest_version": 3,
     "name": "Twitch Adblock",
     "version": "0.0.0",

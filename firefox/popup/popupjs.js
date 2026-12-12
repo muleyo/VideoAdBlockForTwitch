@@ -1,7 +1,7 @@
 'use strict';
 
 // Keep in sync with background.js.
-const DEFAULT_SERVER = 'http://127.0.0.1:8787';
+const DEFAULT_SERVER = 'https://adblock.muleyo.dev';
 const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 
 const onOff = document.querySelector('input[name=checkbox_ad]');

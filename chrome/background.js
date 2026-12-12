@@ -1,5 +1,5 @@
 const RULE_ID = 1000;
-const DEFAULT_SERVER = 'http://127.0.0.1:8787';
+const DEFAULT_SERVER = 'https://adblock.muleyo.dev';
 
 // Show options and install message on first install only.
 function handleInstalled(details) {

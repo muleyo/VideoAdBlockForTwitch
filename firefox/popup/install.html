@@ -16,9 +16,9 @@
         </header>
 
         <ol class="steps">
-            <li><strong>Run the playlist server.</strong> The extension needs one; see the setup guide on GitHub.</li>
-            <li><strong>Enter its address</strong> below, or leave it empty for <code>http://127.0.0.1:8787</code>.</li>
+            <li><strong>Check the status card</strong> below. It should say Active.</li>
             <li><strong>Reload your Twitch tabs.</strong> Turn other Twitch ad blockers off first, they get in each other's way.</li>
+            <li><strong>Run your own server?</strong> Enter its address below. The setup guide is on GitHub.</li>
         </ol>
 
         <section class="card" id="status" data-state="checking">
@@ -37,8 +37,8 @@
 
         <section class="card">
             <label class="field" for="server_url">Server address</label>
-            <input type="text" id="server_url" name="server_url" placeholder="http://127.0.0.1:8787" spellcheck="false" autocomplete="off" />
-            <p class="hint">Use an https address for a remote server.</p>
+            <input type="text" id="server_url" name="server_url" placeholder="https://adblock.muleyo.dev" spellcheck="false" autocomplete="off" />
+            <p class="hint">Leave empty to use the default, <code>adblock.muleyo.dev</code>.</p>
         </section>
 
         <button type="button" class="btn" id="reload">Reload Twitch tabs</button>
