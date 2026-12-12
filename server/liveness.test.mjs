@@ -1,4 +1,4 @@
-// node --test --test-force-exit server/    Runs the real server against a mocked Twitch (global fetch is replaced before it loads).
+// node --test --test-force-exit server/*.test.mjs    Runs the real server against a mocked Twitch (global fetch is replaced before it loads).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 

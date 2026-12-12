@@ -136,7 +136,7 @@ All optional. A value that is not a positive number stops the server at startup.
 - **Limits.** Per-client rate and channel limits, separate global caps for new streams and playlist refreshes, and an 8 second timeout on every request to Twitch.
 - **Only Twitch.** The server only contacts `*.ttvnw.net` and `*.twitch.tv`, whatever a playlist says, and removes the requester's IP address that Twitch puts into playlists.
 
-Run the tests with `node --test --test-force-exit server/` (Node 22 or newer). They start the real server against a mocked Twitch.
+Run the tests with `node --test --test-force-exit server/*.test.mjs` (Node 22 or newer). They start the real server against a mocked Twitch.
 
 ## Privacy and security
 

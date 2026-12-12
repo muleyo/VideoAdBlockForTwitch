@@ -46,7 +46,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Server tests
-        run: node --test --test-force-exit server/
+        run: node --test --test-force-exit server/*.test.mjs
 
       - name: Lint the Firefox extension
         run: npx --yes web-ext@10.10.0 lint --source-dir firefox
