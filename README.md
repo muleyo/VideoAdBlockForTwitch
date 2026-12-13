@@ -9,6 +9,8 @@
 </p>
 
 <p align="center">
+  <a href="https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho"><img alt="Get it for Chrome" src="https://img.shields.io/badge/Chrome%20Web%20Store-install-3b5bf6?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
+  <a href="https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/"><img alt="Get it for Firefox" src="https://img.shields.io/badge/Firefox%20Add--ons-install-ff7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white"></a>
   <a href="https://pay.muleyo.dev/?donation=true"><img alt="Donate" src="https://img.shields.io/badge/Donate-support%20the%20project-22d3a6?style=for-the-badge"></a>
 </p>
 
@@ -49,7 +51,7 @@ sequenceDiagram
 
 ## Quick start
 
-1. **Install the extension**, see [below](#install-the-extension).
+1. **Install the extension** from the [Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/).
 2. **Reload your Twitch tabs.** The extension uses the server at `https://adblock.muleyo.dev` by default, so there is nothing to set up.
 3. Check the popup. The status card says Active when the server answers and serves ad-free playlists.
 
@@ -57,19 +59,26 @@ Want your own server instead? See [Run the server](#run-the-server) and enter it
 
 ## Install the extension
 
+**From the stores (recommended)**
+
+- [Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho) for Chrome, Edge, Brave and other Chromium browsers
+- [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/) for Firefox 140 or newer
+
+**Manual install**
+
 Download the zip for your browser from the [latest release](https://github.com/muleyo/VideoAdBlockForTwitch/releases/latest) and unzip it, or load the `chrome` / `firefox` folder of this repository directly.
 
-**Chrome, Edge, Brave, Helium and other Chromium browsers**
+*Chromium browsers (Chrome, Edge, Brave, Helium and others)*
 
 1. Download or clone this repository.
 2. Open `chrome://extensions` (or your browser's equivalent) and switch on Developer mode.
 3. Click Load unpacked and select the `chrome` folder.
 
-**Firefox 140 or newer**
+*Firefox 140 or newer*
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click Load Temporary Add-on and select `firefox/manifest.json`.
-3. Temporary add-ons are removed when Firefox restarts. A permanent install needs a signed build, or Firefox Developer Edition / Nightly with `xpinstall.signatures.required` set to `false`.
+3. Temporary add-ons are removed when Firefox restarts. For a permanent install use the store listing or the signed `.xpi` from the latest release.
 
 Turn other Twitch ad blockers off while you use this one, they get in each other's way.
 
