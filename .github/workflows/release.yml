@@ -29,10 +29,8 @@ jobs:
       # optional: with both set, the Firefox build is also signed by Mozilla (unlisted) and attached as an .xpi
       AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
       AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-      # optional: with all five set, the Chrome zip is uploaded to the Chrome Web Store (see the step below)
-      CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
-      CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
-      CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      # optional: with all three set, the Chrome zip is uploaded to the Chrome Web Store (see the step below)
+      CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
       CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
       CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
     steps:
@@ -98,16 +96,27 @@ jobs:
       # Repository variable CWS_PUBLISH=false uploads only (the version then waits as a draft in the dashboard).
       - name: Upload to the Chrome Web Store
         id: cws
-        if: env.CWS_CLIENT_ID != '' && env.CWS_CLIENT_SECRET != '' && env.CWS_REFRESH_TOKEN != '' && env.CWS_PUBLISHER_ID != '' && env.CWS_EXTENSION_ID != ''
+        if: env.CWS_SERVICE_ACCOUNT_JSON != '' && env.CWS_PUBLISHER_ID != '' && env.CWS_EXTENSION_ID != ''
         continue-on-error: true
         env:
           CWS_PUBLISH: ${{ vars.CWS_PUBLISH || 'true' }}
         run: |
           set -euo pipefail
+          # Service account: sign a short-lived JWT with its key and exchange it for an access token.
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          key=$(mktemp); trap 'rm -f "$key"' EXIT
+          printf '%s' "$CWS_SERVICE_ACCOUNT_JSON" | jq -r '.private_key // empty' > "$key"
+          email=$(printf '%s' "$CWS_SERVICE_ACCOUNT_JSON" | jq -r '.client_email // empty')
+          { [ -s "$key" ] && [ -n "$email" ]; } || { echo "::error::CWS_SERVICE_ACCOUNT_JSON is not a service account key file"; exit 1; }
+          now=$(date +%s)
+          head=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+          claims=$(jq -nc --arg iss "$email" --argjson iat "$now" \
+            '{iss:$iss,scope:"https://www.googleapis.com/auth/chromewebstore",aud:"https://oauth2.googleapis.com/token",iat:$iat,exp:($iat+3600)}' | b64url)
+          sig=$(printf '%s.%s' "$head" "$claims" | openssl dgst -sha256 -sign "$key" | b64url)
           TOKEN=$(curl -sS https://oauth2.googleapis.com/token \
-            -d client_id="$CWS_CLIENT_ID" -d client_secret="$CWS_CLIENT_SECRET" \
-            -d refresh_token="$CWS_REFRESH_TOKEN" -d grant_type=refresh_token | jq -r '.access_token // empty')
-          [ -n "$TOKEN" ] || { echo "::error::Could not get a Google access token, check the CWS_* secrets"; exit 1; }
+            --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer \
+            --data-urlencode "assertion=$head.$claims.$sig" | jq -r '.access_token // empty')
+          [ -n "$TOKEN" ] || { echo "::error::Could not get a Google access token, check CWS_SERVICE_ACCOUNT_JSON and that the service account is added in the Chrome Web Store dashboard"; exit 1; }
           echo "::add-mask::$TOKEN"
           ITEM="publishers/$CWS_PUBLISHER_ID/items/$CWS_EXTENSION_ID"
           api() {
