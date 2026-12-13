@@ -163,11 +163,7 @@ assets/    Logo and README images
 
 The extension is a single declarativeNetRequest redirect plus a popup. `chrome/` and `firefox/` share the same code, only the manifests differ.
 
-Firefox builds go to Mozilla in the release workflow. The repository variable `AMO_CHANNEL` picks how: `unlisted` (default) signs the build for self-distribution and attaches the `.xpi` to the release, `listed` submits it for the public addons.mozilla.org listing, using `.github/amo-metadata.json`. A version number can only be uploaded once, to one channel.
-
-The Chrome zip can go to the Chrome Web Store from the same workflow. Create a Google Cloud service account, add its email in the Chrome Web Store dashboard under Account, and add the repository secrets `CWS_SERVICE_ACCOUNT_JSON` (the whole JSON key file), `CWS_PUBLISHER_ID` and `CWS_EXTENSION_ID`. The first version of the item and its store listing and privacy tabs have to be created by hand in the dashboard, the API can't do that. After that each release is uploaded and submitted for review. Set the repository variable `CWS_PUBLISH` to `false` to upload without submitting.
-
-To release, push a tag that is a plain version number, for example `git tag v6.0.2 && git push origin v6.0.2`. The workflow sets the version in both manifests from the tag, builds the Chrome and Firefox packages and publishes them as a GitHub release. The manifests in the repository carry the placeholder `0.0.0` and are never edited by hand, so an unpacked install from the repository shows as a dev build.
+Releases are built by a GitHub Actions workflow when a version tag such as `v6.0.3` is pushed. The version in the manifests is set from the tag, so the manifests in the repository carry the placeholder `0.0.0`.
 
 ## Support the project
 
