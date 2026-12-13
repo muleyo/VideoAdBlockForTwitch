@@ -317,6 +317,28 @@ input[type='text'].invalid {
     line-height: 24px;
 }
 
+.donate {
+    display: block;
+    margin-bottom: 10px;
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+    transition: filter 0.15s, transform 0.15s;
+}
+
+.donate:hover {
+    filter: brightness(1.08);
+}
+
+.donate:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+}
+
 footer {
     display: flex;
     align-items: center;
