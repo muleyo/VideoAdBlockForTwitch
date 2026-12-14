@@ -129,7 +129,7 @@ All optional. A value that is not a positive number stops the server at startup.
 | `LIVENESS_BATCH` | `100` | Most streams probed per sweep |
 | `NEGATIVE_TTL_SEC` | `5` | How long an offline channel is remembered |
 | `ACCOUNT_CHECK_SEC` | `600` | How often the server asks Twitch whether the account has Turbo |
-| `REQUIRE_TURBO` | `true` | `false` keeps `/health` green even if the account has no Turbo |
+| `REQUIRE_TURBO` | `true` | `false` keeps `/health` green even if Twitch says the account has no Turbo |
 
 ### How the server behaves
 
