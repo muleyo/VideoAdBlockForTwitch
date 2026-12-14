@@ -97,8 +97,9 @@ const upstream = (url, init = {}, kind = 'master') => {
 const scrub = (text) => text.replaceAll('\u0000', '').split('\n').filter((l) => !/USER-IP/i.test(l)).join('\n');
 
 // What Twitch says about the account (currentUser.hasTurbo). /health goes red when the account has no Turbo, which makes
-// the extension step aside instead of serving viewers a playlist with ads. The playback token's own "turbo" flag is not
-// used: it stays false for accounts that do have Turbo.
+// the extension step aside instead of serving viewers a playlist with ads. The playback token's own "turbo"/"show_ads"
+// flags are not used: an account that plays ad-free (clean playlists where a logged-out viewer gets a preroll) still
+// shows turbo=false and show_ads=true there. The record is not proof either, see REQUIRE_TURBO.
 const account = { adFree: true, refused: false };
 async function checkAccount() {
     const headers = { 'Client-ID': CLIENT_ID, 'X-Device-Id': deviceId, Authorization: 'OAuth ' + AUTH };

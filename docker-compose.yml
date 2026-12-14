@@ -5,6 +5,7 @@ services:
     environment:
       TWITCH_AUTH_TOKEN: ${TWITCH_AUTH_TOKEN:?set TWITCH_AUTH_TOKEN in .env}
       PUBLIC_URL: ${PUBLIC_URL:-}
+      REQUIRE_TURBO: ${REQUIRE_TURBO:-true}
       TRUST_PROXY: "true"
     # nothing is logged (the server writes no logs; this also drops startup errors, see README)
     logging:
