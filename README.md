@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="https://muleyo.github.io/VideoAdBlockForTwitch/">Website</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#install-the-extension">Install</a> ·

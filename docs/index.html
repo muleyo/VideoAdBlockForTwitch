@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twitch Adblock: Twitch without ad breaks</title>
+<meta name="description" content="A browser extension that plays Twitch streams without ad breaks. No black screens, no quality drop. Open source, for Chrome and Firefox.">
+<meta name="theme-color" content="#0b1020">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="canonical" href="https://muleyo.github.io/VideoAdBlockForTwitch/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Twitch Adblock">
+<meta property="og:description" content="Twitch streams without ad breaks. Open source, for Chrome and Firefox.">
+<meta property="og:url" content="https://muleyo.github.io/VideoAdBlockForTwitch/">
+<meta property="og:image" content="https://muleyo.github.io/VideoAdBlockForTwitch/banner.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root {
+    color-scheme: dark light;
+    --bg: #0b1020;
+    --bg-2: #101731;
+    --card: #131a2e;
+    --border: #232c47;
+    --text: #eef1fb;
+    --muted: #98a2bd;
+    --accent: #22d3a6;
+    --accent-2: #3b5bf6;
+    --grad: linear-gradient(135deg, #22d3a6, #3b5bf6);
+    --shadow: 0 20px 60px rgba(0, 0, 0, .45);
+}
+@media (prefers-color-scheme: light) {
+    :root {
+        --bg: #f5f7fc;
+        --bg-2: #eaeffb;
+        --card: #ffffff;
+        --border: #dde3f2;
+        --text: #121830;
+        --muted: #5a6480;
+        --shadow: 0 20px 50px rgba(30, 50, 110, .14);
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+img { max-width: 100%; display: block; }
+.wrap { width: min(1080px, 100% - 40px); margin: 0 auto; }
+
+/* nav */
+header.nav {
+    position: sticky; top: 0; z-index: 10;
+    backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    border-bottom: 1px solid var(--border);
+}
+.nav .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; }
+.brand img { width: 30px; height: 30px; }
+.nav nav { margin-left: auto; display: flex; gap: 22px; align-items: center; font-size: 15px; }
+.nav nav a { text-decoration: none; color: var(--muted); }
+.nav nav a:hover { color: var(--text); }
+@media (max-width: 720px) { .nav nav .hide-sm { display: none; } }
+
+/* buttons */
+.btn {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 13px 22px; border-radius: 14px;
+    font-weight: 650; font-size: 16px; text-decoration: none;
+    border: 1px solid var(--border); background: var(--card);
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+}
+.btn:hover { transform: translateY(-2px); border-color: var(--accent-2); }
+.btn:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid rgba(59, 91, 246, .55); outline-offset: 3px; border-radius: 10px; }
+.btn.primary { background: var(--grad); border-color: transparent; color: #fff; box-shadow: 0 10px 30px rgba(59, 91, 246, .35); }
+.btn.primary:hover { box-shadow: 0 14px 36px rgba(59, 91, 246, .5); }
+.btn svg { width: 22px; height: 22px; flex: none; }
+
+/* hero */
+.hero {
+    position: relative; overflow: hidden; text-align: center;
+    padding: 84px 0 56px;
+    background:
+        radial-gradient(900px 420px at 15% -10%, rgba(34, 211, 166, .22), transparent 60%),
+        radial-gradient(900px 480px at 100% 10%, rgba(59, 91, 246, .25), transparent 60%),
+        var(--bg);
+}
+.hero .logo { width: 88px; height: 88px; margin: 0 auto 26px; filter: drop-shadow(0 12px 30px rgba(59, 91, 246, .45)); }
+.hero h1 { font-size: clamp(36px, 6.2vw, 64px); line-height: 1.08; margin: 0 0 18px; letter-spacing: -.02em; }
+.grad { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero p.lead { max-width: 640px; margin: 0 auto 32px; font-size: clamp(17px, 2.2vw, 20px); color: var(--muted); }
+.cta { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.sub { margin-top: 18px; font-size: 14px; color: var(--muted); }
+.shot { margin: 54px auto 0; width: min(920px, 100%); height: auto; border-radius: 22px; border: 1px solid var(--border); box-shadow: var(--shadow); }
+
+/* sections */
+section { padding: 84px 0; }
+section.alt { background: var(--bg-2); border-block: 1px solid var(--border); }
+.eyebrow { color: var(--accent); font-weight: 700; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 10px; }
+h2 { font-size: clamp(28px, 4vw, 40px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -.015em; }
+.section-lead { color: var(--muted); max-width: 640px; margin: 0 0 40px; font-size: 18px; }
+.center { text-align: center; }
+.center .section-lead { margin-inline: auto; }
+
+.grid { display: grid; gap: 18px; grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 24px; }
+.card h3 { margin: 14px 0 6px; font-size: 18px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.icon {
+    width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, rgba(34, 211, 166, .2), rgba(59, 91, 246, .22));
+    border: 1px solid var(--border); color: var(--accent);
+}
+.icon svg { width: 22px; height: 22px; }
+
+.steps { counter-reset: s; display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); padding: 0; list-style: none; margin: 0; }
+.steps li { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 26px 24px 24px; counter-increment: s; }
+.steps li::before {
+    content: counter(s); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+    background: var(--grad); color: #fff; font-weight: 700; margin-bottom: 14px;
+}
+.steps h3 { margin: 0 0 6px; font-size: 18px; }
+.steps p { margin: 0; color: var(--muted); font-size: 15px; }
+
+.flow { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center; gap: 10px; margin-top: 36px; }
+.node { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px; min-width: 170px; text-align: center; font-size: 14px; color: var(--muted); }
+.node b { display: block; color: var(--text); font-size: 15px; }
+.arrow { align-self: center; color: var(--accent); font-size: 22px; }
+@media (max-width: 720px) { .arrow { transform: rotate(90deg); width: 100%; text-align: center; } }
+
+.install { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.install .card { display: flex; flex-direction: column; gap: 12px; }
+.install .card h3 { margin: 0; }
+.install .btn { justify-content: center; }
+.small { font-size: 14px; color: var(--muted); }
+code { background: color-mix(in srgb, var(--text) 9%, transparent); padding: 2px 7px; border-radius: 6px; font: 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+details { background: var(--card); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 12px; }
+summary { cursor: pointer; padding: 18px 22px; font-weight: 650; list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: '+'; color: var(--accent); font-size: 22px; line-height: 1; }
+details[open] summary::after { content: '\2212'; }
+details > div { padding: 0 22px 20px; color: var(--muted); }
+details > div p { margin: 0 0 10px; }
+
+.support { text-align: center; }
+.support .box {
+    border-radius: 26px; padding: 56px 24px; border: 1px solid var(--border);
+    background:
+        radial-gradient(600px 260px at 20% 0%, rgba(34, 211, 166, .18), transparent 60%),
+        radial-gradient(600px 260px at 90% 100%, rgba(59, 91, 246, .22), transparent 60%),
+        var(--card);
+}
+.support p { max-width: 560px; margin: 0 auto 26px; color: var(--muted); font-size: 17px; }
+
+footer { padding: 36px 0 56px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; justify-content: space-between; }
+footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
+footer a { text-decoration: none; }
+footer a:hover { color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .btn { transition: none; } .btn:hover { transform: none; } }
+</style>
+</head>
+<body>
+
+<header class="nav">
+    <div class="wrap">
+        <a class="brand" href="#top"><img src="logo.svg" alt="" width="30" height="30">Twitch Adblock</a>
+        <nav aria-label="Main">
+            <a class="hide-sm" href="#features">Features</a>
+            <a class="hide-sm" href="#how">How it works</a>
+            <a class="hide-sm" href="#install">Install</a>
+            <a class="hide-sm" href="#faq">FAQ</a>
+            <a href="https://github.com/muleyo/VideoAdBlockForTwitch">GitHub</a>
+        </nav>
+    </div>
+</header>
+
+<main id="top">
+<div class="hero">
+    <div class="wrap">
+        <img class="logo" src="logo.svg" alt="Twitch Adblock logo" width="88" height="88">
+        <h1>Twitch, <span class="grad">without the ad breaks.</span></h1>
+        <p class="lead">Install, reload Twitch, watch. No commercial break screens, no black screens, no quality drop. Free and open source.</p>
+        <div class="cta">
+            <a class="btn primary" href="https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/></svg>
+                Add to Chrome
+            </a>
+            <a class="btn primary" href="https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.824 7.287c.008 0 .004 0 0 0zm-2.8-1.4c.006 0 .003 0 0 0zm16.754 2.161c-.505-1.215-1.53-2.528-2.333-2.943.654 1.283 1.033 2.57 1.177 3.53l.002.02c-1.314-3.278-3.544-4.6-5.366-7.477-.091-.147-.184-.292-.273-.446a3.545 3.545 0 01-.13-.24 2.118 2.118 0 01-.172-.46.03.03 0 00-.027-.03.038.038 0 00-.021 0l-.006.001a.037.037 0 00-.01.005L15.624 0c-2.585 1.515-3.657 4.168-3.932 5.856a6.197 6.197 0 00-2.305.587.297.297 0 00-.147.37c.057.162.24.24.396.17a5.622 5.622 0 012.008-.523l.067-.005a5.847 5.847 0 011.957.222l.095.03a5.816 5.816 0 01.616.228c.08.036.16.073.238.112l.107.055a5.835 5.835 0 01.368.211 5.953 5.953 0 012.034 2.104c-.62-.437-1.733-.868-2.803-.681 4.183 2.09 3.06 9.292-2.737 9.02a5.164 5.164 0 01-1.513-.292 4.42 4.42 0 01-.538-.232c-1.42-.735-2.593-2.121-2.74-3.806 0 0 .537-2 3.845-2 .357 0 1.38-.998 1.398-1.287-.005-.095-2.029-.9-2.817-1.677-.422-.416-.622-.616-.8-.767a3.47 3.47 0 00-.301-.227 5.388 5.388 0 01-.032-2.842c-1.195.544-2.124 1.403-2.8 2.163h-.006c-.46-.584-.428-2.51-.402-2.913-.006-.025-.343.176-.389.206-.406.29-.787.616-1.136.974-.397.403-.76.839-1.085 1.303a9.816 9.816 0 00-1.562 3.52c-.003.013-.11.487-.19 1.073-.013.09-.026.181-.037.272a7.8 7.8 0 00-.069.667l-.002.034-.023.387-.001.06C.386 18.795 5.593 24 12.016 24c5.752 0 10.527-4.176 11.463-9.661.02-.149.035-.298.052-.448.232-1.994-.025-4.09-.753-5.844z"/></svg>
+                Add to Firefox
+            </a>
+        </div>
+        <p class="sub">Works in Chrome, Edge, Brave and other Chromium browsers, and in Firefox 140 or newer.</p>
+        <img class="shot" src="popup.png" alt="The extension popup showing the Active, Paused and Server unreachable states" width="1680" height="672">
+    </div>
+</div>
+
+<section id="features">
+    <div class="wrap">
+        <p class="eyebrow">Why it works</p>
+        <h2>Ads never reach your player.</h2>
+        <p class="section-lead">Most blockers fight the ad after Twitch starts it. Twitch Adblock gets the stream playlist without ads in it in the first place.</p>
+        <div class="grid">
+            <div class="card">
+                <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+                <h3>No ad breaks</h3>
+                <p>No commercial break screen, no preroll, and no black screen while a blocker looks for a clean stream.</p>
+            </div>
+            <div class="card">
+                <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
+                <h3>Full quality</h3>
+                <p>Source quality, not a 360p fallback. Up to 1440p where the channel offers it and your browser can decode it.</p>
+            </div>
+            <div class="card">
+                <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg></div>
+                <h3>Video straight from Twitch</h3>
+                <p>Only the small playlist file goes through the server. The video itself comes from Twitch's own servers, so it stays fast.</p>
+            </div>
+            <div class="card">
+                <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></div>
+                <h3>Open source</h3>
+                <p>The extension and the server are both on GitHub under GPL-3.0. Read every line, or run your own server.</p>
+            </div>
+            <div class="card">
+                <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+                <h3>Nothing is logged</h3>
+                <p>The server writes no logs. It gets the channel name, never your login, cookies or page content.</p>
+            </div>
+            <div class="card">
+                <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg></div>
+                <h3>Fails safe</h3>
+                <p>If the server is ever down, the extension steps aside and Twitch plays as usual instead of breaking.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="how" class="alt">
+    <div class="wrap center">
+        <p class="eyebrow">How it works</p>
+        <h2>One redirect. That's all.</h2>
+        <p class="section-lead">The extension redirects a single request, the stream playlist. It doesn't touch the page or block anything inside it.</p>
+        <div class="flow" role="img" aria-label="Twitch player, to the playlist server, to Twitch, playlist without ads back to the player">
+            <div class="node"><b>Twitch player</b>asks for the playlist</div>
+            <div class="arrow" aria-hidden="true">&rarr;</div>
+            <div class="node"><b>Playlist server</b>fetches it with a Turbo account</div>
+            <div class="arrow" aria-hidden="true">&rarr;</div>
+            <div class="node"><b>Twitch</b>returns a playlist without ads</div>
+            <div class="arrow" aria-hidden="true">&rarr;</div>
+            <div class="node"><b>Your player</b>loads the video from Twitch</div>
+        </div>
+    </div>
+</section>
+
+<section id="install">
+    <div class="wrap">
+        <p class="eyebrow">Get started</p>
+        <h2>Ready in under a minute.</h2>
+        <p class="section-lead">There is nothing to set up. The extension uses the project's server by default.</p>
+        <ol class="steps">
+            <li><h3>Install the extension</h3><p>Pick your browser below.</p></li>
+            <li><h3>Reload your Twitch tabs</h3><p>Turn other Twitch ad blockers off first, they get in each other's way.</p></li>
+            <li><h3>Check the popup</h3><p>The status card says <b>Active</b> when everything works.</p></li>
+        </ol>
+        <div class="install" style="margin-top: 30px">
+            <div class="card">
+                <h3>Chrome, Edge, Brave</h3>
+                <p>Any Chromium browser.</p>
+                <a class="btn primary" href="https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho">Chrome Web Store</a>
+            </div>
+            <div class="card">
+                <h3>Firefox</h3>
+                <p>Firefox 140 or newer.</p>
+                <a class="btn primary" href="https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/">Firefox Add-ons</a>
+            </div>
+            <div class="card">
+                <h3>Manual install</h3>
+                <p>Zips, and a signed Firefox <code>.xpi</code>, are attached to every release.</p>
+                <a class="btn" href="https://github.com/muleyo/VideoAdBlockForTwitch/releases/latest">Latest release</a>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section id="faq" class="alt">
+    <div class="wrap">
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions</h2>
+        <p class="section-lead">Short answers. The full details are in the README on GitHub.</p>
+
+        <details>
+            <summary>Is it free?</summary>
+            <div><p>Yes. Running the server costs money, because it needs a Twitch Turbo subscription, so donations are welcome but never required.</p></div>
+        </details>
+        <details>
+            <summary>What does the extension send to the server?</summary>
+            <div><p>The name of the channel you open, and your IP address as part of the request. No login, cookies or page content. The server writes no logs, and the addresses it uses for rate limiting live in memory for a few minutes. Cloudflare carries the traffic and can see requests on its side. See the <a href="https://github.com/muleyo/VideoAdBlockForTwitch/blob/main/PRIVACY.md">privacy policy</a>.</p></div>
+        </details>
+        <details>
+            <summary>Can I run my own server?</summary>
+            <div><p>Yes. The server is a small Node app with no dependencies, and a Docker setup with a Cloudflare Tunnel is included. It needs a Twitch account with Turbo. Enter its address in the popup under Server. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#run-the-server">setup guide</a> is in the README.</p></div>
+        </details>
+        <details>
+            <summary>Is this allowed by Twitch?</summary>
+            <div><p>Probably not, in the strict sense. Using one Turbo account for several people may go against Twitch's terms of service. If you run your own server, that is your decision and your account.</p></div>
+        </details>
+        <details>
+            <summary>It doesn't seem to work, what now?</summary>
+            <div><p>Open the popup and read the status card. Turn other Twitch ad blockers off, then reload your Twitch tabs. On Firefox, check that the add-on may access <code>usher.ttvnw.net</code> and the twitch.tv sites in <code>about:addons</code>. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#troubleshooting">troubleshooting table</a> lists more, or ask on <a href="https://discord.gg/PSgWqf3v8V">Discord</a>.</p></div>
+        </details>
+        <details>
+            <summary>Why not block the ads in the page like other blockers?</summary>
+            <div><p>Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. A playlist fetched with a Turbo account has no ads in it, so there is nothing to swap.</p></div>
+        </details>
+    </div>
+</section>
+
+<section class="support" id="support">
+    <div class="wrap">
+        <div class="box">
+            <p class="eyebrow">Support the project</p>
+            <h2>Keep the server running.</h2>
+            <p>Running the server costs money, and a Turbo account is a subscription. If the extension is useful to you, you can chip in.</p>
+            <div class="cta">
+                <a class="btn primary" href="https://pay.muleyo.dev/?donation=true">Support this extension &#10084;&#65039;</a>
+                <a class="btn" href="https://discord.gg/PSgWqf3v8V">Join the Discord</a>
+            </div>
+        </div>
+    </div>
+</section>
+</main>
+
+<footer>
+    <div class="wrap">
+        <span>Twitch Adblock · GPL-3.0 · Not affiliated with Twitch</span>
+        <nav aria-label="Footer">
+            <a href="https://github.com/muleyo/VideoAdBlockForTwitch">GitHub</a>
+            <a href="https://github.com/muleyo/VideoAdBlockForTwitch/releases">Releases</a>
+            <a href="https://github.com/muleyo/VideoAdBlockForTwitch/blob/main/PRIVACY.md">Privacy</a>
+            <a href="https://discord.gg/PSgWqf3v8V">Discord</a>
+        </nav>
+    </div>
+</footer>
+
+</body>
+</html>
