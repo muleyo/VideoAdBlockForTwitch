@@ -30,6 +30,19 @@
             "path": "block_rules.json"
         }]
     },
+    "content_scripts": [
+        {
+            "matches": ["https://www.twitch.tv/*"],
+            "js": ["content.js"],
+            "run_at": "document_idle"
+        },
+        {
+            "matches": ["https://player.twitch.tv/*"],
+            "js": ["player.js"],
+            "all_frames": true,
+            "run_at": "document_start"
+        }
+    ],
     "background": {
         "service_worker": "background.js"
     }
