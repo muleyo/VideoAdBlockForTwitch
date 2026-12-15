@@ -12,8 +12,9 @@ const COVERED_MS = 150; // a segment that adds less than this beyond what was al
 export const isAdSegment = (s) => !!s.title && s.title.toLowerCase() !== 'live';
 
 export function parseMedia(text) {
-    const out = { mediaSeq: 0, targetDuration: null, version: null, elapsed: null, total: null, segments: [], dateranges: [], prefetch: [], hasMap: false };
+    const out = { mediaSeq: 0, targetDuration: null, version: null, elapsed: null, total: null, segments: [], dateranges: [], prefetch: [] };
     let pdtRaw = null;
+    let map = null; // the init segment line in force for the segments that follow (fMP4 streams)
     let extinf = null;
     let disc = false;
     for (const raw of text.split('\n')) {
@@ -23,7 +24,7 @@ export function parseMedia(text) {
         else if (l.startsWith('#EXT-X-VERSION:')) out.version = l.slice(15);
         else if (l.startsWith('#EXT-X-TWITCH-ELAPSED-SECS:')) out.elapsed = l;
         else if (l.startsWith('#EXT-X-TWITCH-TOTAL-SECS:')) out.total = l;
-        else if (l.startsWith('#EXT-X-MAP:')) out.hasMap = true;
+        else if (l.startsWith('#EXT-X-MAP:')) map = l;
         else if (l.startsWith('#EXT-X-DATERANGE:')) out.dateranges.push({ raw: l, cls: l.match(/CLASS="([^"]*)"/)?.[1] || '', id: l.match(/ID="([^"]*)"/)?.[1] || '', dur: Number(l.match(/DURATION=([\d.]+)/)?.[1]) || 0 });
         else if (l === '#EXT-X-DISCONTINUITY') disc = true;
         else if (l.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) pdtRaw = l.slice(25);
@@ -38,7 +39,7 @@ export function parseMedia(text) {
                 pdt = prev.pdt + prev.dur * 1000;
                 pdtLine = new Date(pdt).toISOString();
             }
-            out.segments.push({ url: l, dur: parseFloat(extinf) || 0, title: comma < 0 ? '' : extinf.slice(comma + 1), pdt: Number.isNaN(pdt) ? null : pdt, pdtRaw: pdtLine, disc });
+            out.segments.push({ url: l, dur: parseFloat(extinf) || 0, title: comma < 0 ? '' : extinf.slice(comma + 1), pdt: Number.isNaN(pdt) ? null : pdt, pdtRaw: pdtLine, disc, map });
             pdtRaw = null;
             extinf = null;
             disc = false;
@@ -51,7 +52,7 @@ export const hasAd = (p) => p.segments.some(isAdSegment);
 
 // Picks the PBP segments that cover the stretches where the account's playlist has ads. null: not possible, serve it as it is.
 export function swapAds(site, pbp) {
-    if (!hasAd(site) || site.hasMap || pbp.hasMap || !pbp.segments.length) return null;
+    if (!hasAd(site) || !pbp.segments.length) return null;
     if (site.segments.some((s) => s.pdt === null) || pbp.segments.some((s) => s.pdt === null)) return null;
     const out = [];
     const segs = site.segments;
@@ -68,10 +69,11 @@ export function swapAds(site, pbp) {
             if (!toEdge && p.pdt >= t1 - 50) break;
             out.push({ ...p, src: 'pbp' });
         }
+        // what the live stream doesn't have (yet, or no longer) is left out: the player waits a poll for it, never shows the ad
         i = j;
     }
-    // nothing of the live stream covers the break (it is behind): better the ad than a hole
-    if (!out.some((s) => s.src === 'pbp')) return null;
+    // only ad and nothing to show in its place (a preroll the live stream is behind): the ad is all there is
+    if (!out.length) return null;
     return out;
 }
 
@@ -141,9 +143,14 @@ export function render(site, pbp, segs) {
     if (site.elapsed) lines.push(site.elapsed);
     if (site.total) lines.push(site.total);
     for (const r of site.dateranges) if (KEEP_RANGES.has(r.cls)) lines.push(r.raw);
+    let curMap = null;
     list.forEach((s, i) => {
-        const switched = i > 0 && s.src !== list[i - 1].src;
+        const prev = list[i - 1];
+        // a source switch, or a hole where an ad was left out
+        const switched = i > 0 && (s.src !== prev.src || (s.pdt !== null && prev.pdt !== null && s.pdt - (prev.pdt + prev.dur * 1000) > 300));
         if (switched || (i === 0 && s.disc && s.src === 'site')) lines.push('#EXT-X-DISCONTINUITY');
+        // each stream has its own init segment: declare it when it changes, after the discontinuity
+        if (s.map && s.map !== curMap) { lines.push(s.map); curMap = s.map; }
         if (s.pdtRaw) lines.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdtRaw}`);
         lines.push(`#EXTINF:${s.dur.toFixed(3)},${s.title}`, s.url);
     });
@@ -155,7 +162,7 @@ export function render(site, pbp, segs) {
 // Everything BLOCK_ADS does to one playlist of the account's session (both arguments parsed; pbp is only needed when the site
 // playlist has an ad). Returns { text, ads } with the ad blocks that were covered, or null when the playlist goes out untouched.
 export function blockAds(state, site, pbp) {
-    if (!site.segments.length || site.hasMap) return null;
+    if (!site.segments.length) return null;
     const ad = hasAd(site);
     if (!ad && !state.aligner) return null; // nothing was ever swapped on this stream: leave playlists exactly as Twitch sent them
     const merged = ad && pbp ? swapAds(site, pbp) : null;
