@@ -1,0 +1,8 @@
+{
+    "name": "twitch-adblock-release-tools",
+    "private": true,
+    "description": "Pinned tooling for the release workflow, installed from the lockfile with npm ci.",
+    "dependencies": {
+        "web-ext": "10.10.0"
+    }
+}
