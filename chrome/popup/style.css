@@ -282,6 +282,51 @@ input[type='text'].invalid {
     font-size: 12px;
 }
 
+.stat-row {
+    display: flex;
+    gap: 12px;
+}
+
+.stat {
+    flex: 1;
+    min-width: 0;
+}
+
+.stat strong {
+    display: block;
+    font-size: 22px;
+    line-height: 1.15;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.stat span {
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+#stats .hint {
+    margin-top: 6px;
+}
+
+button.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-2);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+button.link:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--focus);
+    border-radius: 4px;
+}
+
 .steps {
     margin: 0 0 16px;
     padding: 0;

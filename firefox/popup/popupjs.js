@@ -40,6 +40,34 @@ async function refreshStatus() {
     }
 }
 
+const supportBox = document.querySelector('input[name=support]');
+const statAds = document.getElementById('stat-ads');
+
+function duration(seconds) {
+    const s = Math.round(seconds);
+    if (s < 60) return s + ' s';
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + ' min';
+    return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+}
+
+function renderStats(stats) {
+    if (!statAds) return;
+    const ads = stats?.ads || 0;
+    statAds.textContent = ads.toLocaleString();
+    document.getElementById('stat-time').textContent = duration(stats?.seconds || 0);
+    if (stats?.since) {
+        document.getElementById('stat-since').textContent = 'Estimate, since ' + new Date(stats.since).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '.';
+    }
+}
+
+if (supportBox) {
+    supportBox.addEventListener('change', () => chrome.storage.local.set({ supportTTV: supportBox.checked ? 'true' : 'false' }));
+    document.getElementById('stats-reset').addEventListener('click', () => {
+        chrome.storage.local.set({ statsTTV: { ads: 0, seconds: 0, since: Date.now() } });
+    });
+}
+
 onOff.addEventListener('change', () => {
     chrome.storage.local.set({ onOffTTV: onOff.checked ? 'true' : 'false' });
 });
@@ -63,11 +91,15 @@ reload.addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.onOffTTV || changes.serverUrlTTV)) refreshStatus();
+    if (area !== 'local') return;
+    if (changes.onOffTTV || changes.serverUrlTTV) refreshStatus();
+    if (changes.statsTTV) renderStats(changes.statsTTV.newValue);
 });
 
-chrome.storage.local.get(['onOffTTV', 'serverUrlTTV'], (result) => {
+chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'supportTTV', 'statsTTV'], (result) => {
     if (result.onOffTTV) onOff.checked = result.onOffTTV == 'true';
     serverUrl.value = result.serverUrlTTV || '';
+    if (supportBox) supportBox.checked = result.supportTTV === 'true';
+    renderStats(result.statsTTV);
     refreshStatus();
 });

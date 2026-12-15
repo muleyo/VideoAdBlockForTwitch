@@ -29,6 +29,30 @@
             </div>
         </section>
 
+        <section class="card" id="stats" title="Estimated from a logged-out viewer on the same channel">
+            <div class="stat-row">
+                <div class="stat"><strong id="stat-ads">0</strong><span>ads blocked</span></div>
+                <div class="stat"><strong id="stat-time">0 s</strong><span>of ads skipped</span></div>
+            </div>
+            <p class="hint">
+                <span id="stat-since">Estimate, counts while you watch.</span>
+                <button type="button" class="link" id="stats-reset">Reset</button>
+            </p>
+        </section>
+
+        <section class="card" id="support">
+            <div class="status-row">
+                <div class="status-text">
+                    <strong>Support streamers</strong>
+                    <span>Muted ads in a small corner player</span>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" name="support" aria-label="Play ads muted in a small player to support the streamer" />
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </section>
+
         <button type="button" class="btn" id="reload">Reload Twitch tabs</button>
 
         <details class="card">
