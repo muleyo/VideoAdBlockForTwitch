@@ -26,17 +26,15 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_REPO: ${{ github.repository }}
-      # optional: with both set, the Firefox build is also signed by Mozilla (unlisted) and attached as an .xpi
-      AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-      AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-      # optional: with all three set, the Chrome zip is uploaded to the Chrome Web Store (see the step below)
-      CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
-      CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-      CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+      # Only whether the secrets exist is visible to every step. The secrets themselves are handed to the steps that
+      # need them, so npm packages run by the other steps never see them.
+      HAS_AMO: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+      HAS_CWS: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON != '' && secrets.CWS_PUBLISHER_ID != '' && secrets.CWS_EXTENSION_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -58,14 +56,21 @@ jobs:
       - name: Server tests
         run: node --test --test-force-exit server/*.test.mjs
 
+      # web-ext and everything it depends on come from .github/ci/package-lock.json (hashes checked, no install scripts),
+      # not from whatever npm resolves on the day. Update it with: cd .github/ci && npm install --package-lock-only --ignore-scripts
+      - name: Install web-ext from the lockfile
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix .github/ci
+          echo "WEB_EXT=$PWD/.github/ci/node_modules/.bin/web-ext" >> "$GITHUB_ENV"
+
       - name: Lint the Firefox extension
-        run: npx --yes web-ext@10.10.0 lint --source-dir firefox
+        run: '"$WEB_EXT" lint --source-dir firefox'
 
       - name: Build packages
         run: |
           mkdir dist
           (cd chrome && zip -r -X "../dist/twitch-adblock-chrome-$VERSION.zip" . -x '.*')
-          npx --yes web-ext@10.10.0 build --source-dir firefox --artifacts-dir dist --filename "twitch-adblock-firefox-$VERSION.zip"
+          "$WEB_EXT" build --source-dir firefox --artifacts-dir dist --filename "twitch-adblock-firefox-$VERSION.zip"
 
       # Mozilla never accepts a version number twice per add-on, even after it was deleted, so a problem in either
       # Mozilla step must not block the release itself: the zips are published either way.
@@ -74,10 +79,13 @@ jobs:
       #    Mozilla's review. No .xpi comes out of this; the approved file is served from AMO.
       - name: Submit the Firefox build for the public listing
         id: listed
-        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        if: env.HAS_AMO == 'true'
         continue-on-error: true
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
-          npx --yes web-ext@10.10.0 sign --source-dir firefox --artifacts-dir signed-listed --channel listed \
+          "$WEB_EXT" sign --source-dir firefox --artifacts-dir signed-listed --channel listed \
             --amo-metadata .github/amo-metadata.json --approval-timeout 0 \
             --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
 
@@ -86,14 +94,16 @@ jobs:
       #    creates that add-on on AMO. Repository variable AMO_PRIVATE_ID changes its ID (default below).
       - name: Sign the private Firefox build
         id: private
-        if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
+        if: env.HAS_AMO == 'true'
         continue-on-error: true
         env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
           AMO_PRIVATE_ID: ${{ vars.AMO_PRIVATE_ID || 'twitch-adblock-private@muleyo.dev' }}
         run: |
           cp -r firefox firefox-private
           jq --indent 4 --arg id "$AMO_PRIVATE_ID" '.browser_specific_settings.gecko.id = $id' firefox/manifest.json > firefox-private/manifest.json
-          npx --yes web-ext@10.10.0 sign --source-dir firefox-private --artifacts-dir signed-private --channel unlisted \
+          "$WEB_EXT" sign --source-dir firefox-private --artifacts-dir signed-private --channel unlisted \
             --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
           mv signed-private/*.xpi "dist/twitch-adblock-firefox-$VERSION.xpi"
 
@@ -102,9 +112,12 @@ jobs:
       # Repository variable CWS_PUBLISH=false uploads only (the version then waits as a draft in the dashboard).
       - name: Upload to the Chrome Web Store
         id: cws
-        if: env.CWS_SERVICE_ACCOUNT_JSON != '' && env.CWS_PUBLISHER_ID != '' && env.CWS_EXTENSION_ID != ''
+        if: env.HAS_CWS == 'true'
         continue-on-error: true
         env:
+          CWS_SERVICE_ACCOUNT_JSON: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
           CWS_PUBLISH: ${{ vars.CWS_PUBLISH || 'true' }}
         run: |
           set -euo pipefail
