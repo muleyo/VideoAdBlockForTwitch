@@ -78,7 +78,7 @@ Download the zip for your browser from the [latest release](https://github.com/m
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click Load Temporary Add-on and select `firefox/manifest.json`.
-3. Temporary add-ons are removed when Firefox restarts. For a permanent install use the store listing or the signed `.xpi` from the latest release.
+3. Temporary add-ons are removed when Firefox restarts. For a permanent install use the store listing or the signed `.xpi` from the latest release (the `.xpi` is a separate, unlisted add-on, so it does not update to or from the store version).
 
 Turn other Twitch ad blockers off while you use this one, they get in each other's way.
 
