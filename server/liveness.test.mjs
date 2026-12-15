@@ -3,7 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const calls = { usher: 0, variant: 0, codecs: [] };
-const live = new Set(['alive', 'dies']);
+const live = new Set(['alive', 'dies', 'adsy']);
+// two ads in a pod; the same playlist is served on every poll, so they must be counted once
+const adsPlaylist = [
+    '#EXTM3U', '#EXT-X-TARGETDURATION:2',
+    '#EXT-X-DATERANGE:ID="stitched-ad-1-15000000000",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T00:00:00Z",DURATION=15.0',
+    '#EXT-X-DATERANGE:ID="stitched-ad-2-30000000000",CLASS="twitch-stitched-ad",START-DATE="2026-01-01T00:00:15Z",DURATION=30.5',
+    '#EXT-X-DATERANGE:ID="quartile-1",CLASS="twitch-ad-quartile",START-DATE="2026-01-01T00:00:00Z",DURATION=2.0',
+    '#EXTINF:2.0,', 'https://seg.test.hls.ttvnw.net/1.ts', '',
+].join('\n');
 
 globalThis.fetch = async (url) => {
     const u = new URL(String(url));
@@ -21,12 +29,14 @@ globalThis.fetch = async (url) => {
     calls.variant++;
     const channel = u.pathname.split('/').pop().replace('.m3u8', '');
     if (!live.has(channel)) return new Response('gone', { status: 404 });
+    if (channel === 'adsy') return new Response(adsPlaylist);
     return new Response('#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nhttps://seg.test.hls.ttvnw.net/1.ts\n');
 };
 
 process.env.PORT = '18787';
 process.env.LIVENESS_INTERVAL_SEC = '2';
 process.env.NEGATIVE_TTL_SEC = '1';
+process.env.STATS_POLL_SEC = '1';
 await import('./server.mjs');
 await new Promise((r) => setTimeout(r, 300));
 
@@ -58,6 +68,25 @@ test('the viewer\'s codecs decide what Twitch is asked for, h264 stays as fallba
     await request('/master/alive.m3u8?codecs=evil%2Cvp9');
     assert.equal(calls.usher, before, 'unknown codecs fall back to the cached default master');
     assert.equal((await request('/media/alive/0.m3u8?codecs=av1,h265,h264')).status, 200);
+});
+
+test('ads seen in the logged-out reference playlist are counted once, with their seconds', async () => {
+    assert.deepEqual(JSON.parse((await request('/ads/adsy')).body), { n: 0, s: 0, age: 0, blocking: false }, 'nothing is counted before someone watches');
+    await request('/master/adsy.m3u8');
+    await request('/media/adsy/0.m3u8');
+    await sleep(3500);
+    const stats = JSON.parse((await request('/ads/adsy')).body);
+    assert.equal(stats.n, 2);
+    assert.equal(stats.s, 46); // 15 + 30.5, rounded
+    assert.ok(stats.age >= 3000 && stats.age < 20000);
+    assert.equal((await request('/ads/bad%20name')).status, 404);
+});
+
+test('a channel without ads counts zero', async () => {
+    await request('/master/alive.m3u8');
+    await sleep(2500);
+    const stats = JSON.parse((await request('/ads/alive')).body);
+    assert.equal(stats.n, 0);
 });
 
 test('an idle live stream is probed and stays cached', async () => {
