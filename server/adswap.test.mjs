@@ -96,10 +96,43 @@ test('a preroll at the start of a session (the playlist is only ad, numbered fro
     assert.ok(!/Amazon/.test(out.text));
 });
 
-test('if the live stream does not cover the break, or the playlist uses an init segment, the ad is not touched', () => {
+test('a break the live stream has not caught up with yet is held back, never shown', () => {
     const site = playlist(10, [...regular(0, 4), ...regular(8000, 4, 'Amazon|1')], { ranges: [8000] });
     const behind = playlist(10, regular(-40000, 10), { tag: 'pbp' });
-    assert.equal(blockAds({}, parseMedia(site), parseMedia(behind)), null);
-    const withMap = parseMedia(site.replace('#EXTM3U', '#EXTM3U\n#EXT-X-MAP:URI="https://seg.test.hls.ttvnw.net/init.mp4"'));
-    assert.equal(blockAds({}, withMap, parseMedia(playlist(10, regular(0, 15), { tag: 'pbp' }))), null);
+    const out = blockAds({}, parseMedia(site), parseMedia(behind));
+    assert.ok(out);
+    assert.ok(!/Amazon|stitched-ad/.test(out.text));
+    assert.equal(parseMedia(out.text).segments.length, 4, 'only the live part before the break');
+    // when only ad is there, there is nothing else to serve
+    assert.equal(blockAds({}, parseMedia(playlist(0, regular(0, 6, 'Amazon|1'), { ranges: [0] })), parseMedia(behind)), null);
+});
+
+test('an ad that is over and older than what the live stream keeps is left out, with a discontinuity where it was', () => {
+    // 5 ad segments, then 8 live ones; the live stream only goes back to the first live segment
+    const siteText = playlist(0, [...regular(0, 5, 'DCM|1'), ...regular(10000, 8, 'live')], { ranges: [0], tag: 'site' });
+    const pbpText = playlist(500, regular(10800, 10), { tag: 'pbp' });
+    const out = blockAds({}, parseMedia(siteText), parseMedia(pbpText));
+    assert.ok(out, 'not served as it is');
+    assert.ok(!/DCM|stitched-ad/.test(out.text));
+    assert.ok(contiguous(out.text));
+    const lines = out.text.split('\n');
+    const first = lines.findIndex((l) => l.includes('/site/10000.ts'));
+    assert.ok(lines.slice(0, first).includes('#EXT-X-DISCONTINUITY'));
+});
+
+test('fMP4 streams: each stream\'s init segment is declared where its segments start, after the discontinuity', () => {
+    const map = (name) => `#EXT-X-MAP:URI="https://seg.test.hls.ttvnw.net/${name}.mp4"`;
+    // the init segment sits at the top of each playlist, as Twitch sends it
+    const siteText = playlist(10, [...regular(0, 6), ...regular(12000, 6, 'Amazon|1')], { ranges: [12000], tag: 'site' }).replace('#EXT-X-MEDIA-SEQUENCE:10', `#EXT-X-MEDIA-SEQUENCE:10\n${map('site-init')}`);
+    const pbpText = playlist(10, regular(0, 15), { tag: 'pbp' }).replace('#EXT-X-MEDIA-SEQUENCE:10', `#EXT-X-MEDIA-SEQUENCE:10\n${map('pbp-init')}`);
+    const out = blockAds({}, parseMedia(siteText), parseMedia(pbpText));
+    assert.ok(out);
+    const lines = out.text.split('\n');
+    const at = (needle) => lines.findIndex((l) => l.includes(needle));
+    assert.ok(at('site-init') >= 0 && at('site-init') < at('/site/0.ts'), 'the account\'s init segment comes first');
+    const firstPbp = at('/pbp/12000.ts');
+    const pbpInit = at('pbp-init');
+    assert.ok(pbpInit > at('/site/10000.ts') && pbpInit < firstPbp, 'the live stream\'s init segment sits before its first segment');
+    assert.equal(lines[pbpInit - 1], '#EXT-X-DISCONTINUITY', 'right after the discontinuity');
+    assert.equal(lines.filter((l) => l.startsWith('#EXT-X-MAP')).length, 2, 'declared once per stream');
 });
