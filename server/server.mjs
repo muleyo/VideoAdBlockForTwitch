@@ -268,11 +268,9 @@ async function getPbp(channel) {
 
 // One playlist of the account's session, after BLOCK_ADS. Anything that can't be swapped goes out as Twitch sent it.
 async function swapFor(e, channel, master, index, text) {
-    if (e.noSwap) return text;
     // only plain H.264 can take the 360p stream in its place: HEVC/AV1 and audio-only players keep Twitch's playlist
     if (!/^avc1/.test(master.variants?.[index] || '')) return text;
     const site = parseMedia(text);
-    if (site.hasMap) { e.noSwap = true; return text; }
     let pbp = null;
     if (hasAd(site)) {
         const t = await getPbp(channel);
