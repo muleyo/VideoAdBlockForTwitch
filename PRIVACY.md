@@ -8,8 +8,12 @@ Twitch Adblock redirects the Twitch player's stream playlist request to a playli
 
 **What the server does with it.** The server software in this repository (`server/`) writes no logs. It keeps client addresses (for rate limiting) and the list of streams it has cached in memory only, and discards them when idle, within minutes. It sends the channel name to Twitch to fetch the playlist, using the operator's own Twitch account.
 
-**What the extension stores.** Only its own settings (on/off and the server address), in your browser's local extension storage. They never leave your browser.
+**What the extension stores.** Its own settings (on/off, the server address, the "support streamers" option) and the ad counters shown in the popup, in your browser's local extension storage. They never leave your browser.
 
-**Other requests.** The extension checks the server's `/health` address every 30 seconds to know whether to step aside. It makes no other network requests of its own.
+**Other requests.** The extension checks the server's `/health` address every 30 seconds to know whether to step aside. While you watch a channel it also asks the server for `/ads/<channel>` every 4 seconds, which carries the channel name only, to count ads for the popup and to know when to show "Blocking ads...". The server's answer is a few numbers about that channel. It makes no other network requests of its own.
+
+**Statistics on the server.** To have something to count, the server either counts the ads it replaced with the live stream, or polls one logged-out Twitch playlist for each channel that is being watched and counts the ads in it. The counters are per channel, kept in memory only, and contain nothing about viewers. They can be read by anyone who asks the server, so someone could tell that a channel is being watched through this server, but not by whom.
+
+**Support streamers (optional, off by default).** If you turn it on, the extension opens a small muted second Twitch player on the page. It runs in your own Twitch session and talks to Twitch directly, not through the server. While it is on, Twitch's ad and tracking requests from that player are not blocked.
 
 **Contact.** https://github.com/muleyo/VideoAdBlockForTwitch/issues
