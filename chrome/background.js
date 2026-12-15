@@ -30,7 +30,7 @@ async function serverIsUp(server) {
 const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 
 async function syncRule() {
-    const { onOffTTV, serverUrlTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV']);
+    const { onOffTTV, serverUrlTTV, supportTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'supportTTV']);
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
     const server = SERVER_RE.test(stored) ? stored : DEFAULT_SERVER;
     const enabled = onOffTTV !== 'false' && (await serverIsUp(server));
@@ -41,6 +41,8 @@ async function syncRule() {
         action: { type: 'redirect', redirect: { regexSubstitution: server + '/master/\\1.m3u8?codecs=\\2' } },
         condition: {
             regexFilter: '^https://usher\\.ttvnw\\.net/api/(?:v2/)?channel/hls/([a-zA-Z0-9_]+)\\.m3u8\\?(?:[^#]*&)?supported_codecs=([a-zA-Z0-9%,]*)(?:&.*)?$',
+            // only Twitch's own pages: another website must not be able to trigger the redirect and read the server address
+            initiatorDomains: ['twitch.tv'],
             resourceTypes: ['xmlhttprequest', 'other'],
         },
     }, {
@@ -49,11 +51,40 @@ async function syncRule() {
         action: { type: 'redirect', redirect: { regexSubstitution: server + '/master/\\1.m3u8' } },
         condition: {
             regexFilter: '^https://usher\\.ttvnw\\.net/api/(?:v2/)?channel/hls/([a-zA-Z0-9_]+)\\.m3u8.*',
+            initiatorDomains: ['twitch.tv'],
             resourceTypes: ['xmlhttprequest', 'other'],
         },
     }] : [];
-    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [RULE_ID, RULE_ID + 1], addRules });
+    // "Support streamers": the small second player must see Twitch's ads like any viewer, so what it asks for is neither
+    // redirected to the server nor blocked. An allow rule outranks both.
+    if (enabled && supportTTV === 'true') {
+        addRules.push({
+            id: RULE_ID + 2,
+            priority: 3,
+            action: { type: 'allow' },
+            condition: {
+                initiatorDomains: ['player.twitch.tv'],
+                resourceTypes: ['sub_frame', 'script', 'xmlhttprequest', 'image', 'media', 'ping', 'object', 'font', 'stylesheet', 'websocket', 'other'],
+            },
+        });
+    }
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [RULE_ID, RULE_ID + 1, RULE_ID + 2], addRules });
 }
+
+// Ad statistics: the page reports ads the server saw while the user watched, the totals are kept here.
+// Serialized so two tabs can't overwrite each other's update.
+let statsChain = Promise.resolve();
+chrome.runtime.onMessage.addListener((msg, sender) => {
+    if (sender.id !== chrome.runtime.id || msg?.type !== 'ads') return;
+    const n = Math.min(Math.max(Math.floor(Number(msg.n)) || 0, 0), 50);
+    const s = Math.min(Math.max(Number(msg.s) || 0, 0), 3600);
+    if (!n && !s) return;
+    statsChain = statsChain.then(async () => {
+        const { statsTTV } = await chrome.storage.local.get('statsTTV');
+        const cur = statsTTV && typeof statsTTV === 'object' ? statsTTV : { ads: 0, seconds: 0, since: Date.now() };
+        await chrome.storage.local.set({ statsTTV: { ads: (cur.ads || 0) + n, seconds: (cur.seconds || 0) + s, since: cur.since || Date.now() } });
+    }).catch(console.error);
+});
 
 // Serialize so overlapping triggers can't race on the rule.
 let syncChain = Promise.resolve();
@@ -71,6 +102,6 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'server-check') queueSync();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.onOffTTV || changes.serverUrlTTV)) queueSync();
+    if (area === 'local' && (changes.onOffTTV || changes.serverUrlTTV || changes.supportTTV)) queueSync();
 });
 queueSync();
