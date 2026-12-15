@@ -19,8 +19,19 @@
 //   NEGATIVE_TTL_SEC         how long an offline/unknown channel is remembered before Twitch is asked again, default 5
 //   ACCOUNT_CHECK_SEC        how often the account is asked whether it has Turbo, default 600
 //   REQUIRE_TURBO            "false" to keep /health green even if the account has no Turbo, default true
+//   DIRECT_MEDIA             "true": the master lists Twitch's own media playlist URLs, so viewers poll Twitch directly and the server only
+//                            serves masters (no per-viewer load, no playlist budget). Playlist URLs die with the 20 minute token, so masters
+//                            are refreshed every 8 minutes and the player has to fetch a new one before its URLs expire. Default false
+//   BLOCK_ADS                "true": when the account's playlist carries an ad, serve the live stream's picture-by-picture playlist (360p, no ads)
+//                            for the length of the break instead, and count the ads that way. Needs proxied playlists (not DIRECT_MEDIA). Default false
+//   CLIENT_MISS_PER_SEC      requests per second one client may make that cost a request to Twitch (cache misses), burst is 2x, default 6
+//   STATS                    "false" turns the ad statistics off (see /ads/<channel>), default on
+//   STATS_MAX_CHANNELS       channels whose ads are counted at once, default 200
+//   STATS_POLL_SEC           how often a watched channel's logged-out reference playlist is polled for ads, default 6
+//   STATS_PER_SEC            requests per second to Twitch all statistics together; separate budget, playback never waits for it, default 20
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { parseMedia, hasAd, blockAds } from './adswap.mjs';
 
 const fail = (msg) => { console.error(msg); process.exit(1); };
 const num = (name, def) => {
@@ -49,6 +60,15 @@ const LIVENESS_INTERVAL = num('LIVENESS_INTERVAL_SEC', 60) * 1000;
 const LIVENESS_BATCH = num('LIVENESS_BATCH', 100);
 const NEGATIVE_TTL = num('NEGATIVE_TTL_SEC', 5) * 1000;
 const REQUIRE_TURBO = process.env.REQUIRE_TURBO !== 'false';
+const DIRECT_MEDIA = process.env.DIRECT_MEDIA === 'true';
+const BLOCK_ADS = process.env.BLOCK_ADS === 'true';
+if (BLOCK_ADS && DIRECT_MEDIA) fail('BLOCK_ADS needs the server to serve the playlists, it cannot be combined with DIRECT_MEDIA');
+const STATS = process.env.STATS !== 'false';
+// counters (and the "blocking" flag) exist when ads are counted from a logged-out reference session (STATS) or from the swap (BLOCK_ADS)
+const TRACK = STATS || BLOCK_ADS;
+const STATS_POLL = num('STATS_POLL_SEC', 6) * 1000;
+const STATS_MAX = num('STATS_MAX_CHANNELS', 200);
+const CLIENT_MISS_RATE = num('CLIENT_MISS_PER_SEC', 6);
 const MASTER_MAX_AGE = 15 * 60 * 1000;
 const MEDIA_MAX_AGE = 1500;
 const IDLE_MS = 10 * 60 * 1000;
@@ -87,9 +107,10 @@ const isTwitchUrl = (u) => {
 // requests (what unknown channel names cost) have their own budget so they can't starve media playlist refreshes.
 const takeMaster = bucket(UPSTREAM_MASTER_RATE);
 const takeMedia = bucket(UPSTREAM_MEDIA_RATE);
+const takeStats = bucket(num('STATS_PER_SEC', 20));
 const upstream = (url, init = {}, kind = 'master') => {
     if (!isTwitchUrl(url)) throw httpError(502, 'refusing non-Twitch URL');
-    if (!(kind === 'media' ? takeMedia() : takeMaster())) throw httpError(503, 'busy');
+    if (!(kind === 'media' ? takeMedia() : kind === 'stats' ? takeStats() : takeMaster())) throw httpError(503, 'busy');
     return fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) });
 };
 
@@ -111,15 +132,15 @@ async function checkAccount() {
     // anything else (network trouble, Twitch errors) says nothing about the account: keep the last answer
 }
 
-async function requestToken(channel) {
+async function requestToken(channel, { withAccount = true, kind = 'master', playerType = 'site' } = {}) {
     const headers = { 'Client-ID': CLIENT_ID, 'X-Device-Id': deviceId };
-    if (AUTH) headers.Authorization = 'OAuth ' + AUTH;
+    if (AUTH && withAccount) headers.Authorization = 'OAuth ' + AUTH;
     const body = {
         operationName: 'PlaybackAccessToken',
-        variables: { isLive: true, login: channel, isVod: false, vodID: '', playerType: 'site', platform: 'web' },
+        variables: { isLive: true, login: channel, isVod: false, vodID: '', playerType, platform: 'web' },
         extensions: { persistedQuery: { version: 1, sha256Hash: TOKEN_HASH } },
     };
-    const res = await upstream('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) });
+    const res = await upstream('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) }, kind);
     const json = await res.json().catch(() => null);
     const spat = json?.data?.streamPlaybackAccessToken;
     return { spat, json };
@@ -143,10 +164,11 @@ async function fetchMaster(channel, codecs) {
         if (json?.errors || json?.error) throw httpError(502, 'access token refused');
         throw httpError(404, 'unknown channel');
     }
-    let expiresAt = Date.now() + MASTER_MAX_AGE;
+    // proxied playlists outlive the token (the server renews them); direct ones don't, so a master must still have some life left when it is handed out
+    let expiresAt = Date.now() + (DIRECT_MEDIA ? 8 * 60_000 : MASTER_MAX_AGE);
     try {
         const exp = JSON.parse(spat.value).expires * 1000;
-        if (exp) expiresAt = Math.min(expiresAt, exp - 60_000);
+        if (exp) expiresAt = Math.min(expiresAt, exp - (DIRECT_MEDIA ? 5 * 60_000 : 60_000));
     } catch {}
 
     const usher = new URL(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8`);
@@ -167,13 +189,100 @@ async function fetchMaster(channel, codecs) {
         if (i < 0) { i = urls.length; urls.push(u); }
         return `\u0000${i}\u0000`;
     };
-    const template = scrub(await res.text())
+    const body = scrub(await res.text());
+    const template = body
         .split('\n')
         .map((line) => (line.startsWith('https://')
             ? slot(line.trim())
             : line.replace(/URI="(https:\/\/[^"]+)"/g, (_, u) => `URI="${slot(u)}"`)))
         .join('\n');
-    return { template, urls, expiresAt };
+    // codecs per playlist index (video variants only), to tell which ones can be swapped for the 360p stream
+    const variants = [];
+    const rows = body.split('\n');
+    rows.forEach((line, i) => {
+        if (!line.startsWith('#EXT-X-STREAM-INF:')) return;
+        const idx = urls.indexOf((rows[i + 1] || '').trim());
+        if (idx >= 0) variants[idx] = line.match(/CODECS="([^"]+)"/)?.[1] || '';
+    });
+    return { template, urls, variants, expiresAt };
+}
+
+// The live stream without ads that BLOCK_ADS swaps in: the same channel's picture-by-picture session of the account (360p).
+const pbps = new Map(); // channel -> { url, expiresAt, at, text, pending, failedUntil }
+async function startPbp(channel) {
+    const { spat } = await requestToken(channel, { playerType: 'picture-by-picture' });
+    if (!spat?.value) throw httpError(502, 'no picture-by-picture token');
+    let expiresAt = Date.now() + 8 * 60_000;
+    try {
+        const exp = JSON.parse(spat.value).expires * 1000;
+        if (exp) expiresAt = Math.min(expiresAt, exp - 60_000);
+    } catch {}
+    const usher = new URL(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8`);
+    usher.search = new URLSearchParams({
+        allow_source: 'true', fast_bread: 'true', p: String((Math.random() * 1e7) | 0), platform: 'web', player_backend: 'mediaplayer',
+        player_type: 'picture-by-picture', playlist_include_framerate: 'true', reassignments_supported: 'true', sig: spat.signature,
+        token: spat.value, supported_codecs: 'h264', transcode_mode: 'cbr_v1',
+    }).toString();
+    const res = await upstream(usher);
+    if (res.status !== 200) { await res.body?.cancel().catch(() => {}); throw httpError(502, 'picture-by-picture usher ' + res.status); }
+    const rows = (await res.text()).split('\n');
+    let best = null;
+    rows.forEach((line, i) => {
+        if (!line.startsWith('#EXT-X-STREAM-INF:')) return;
+        const url = (rows[i + 1] || '').trim();
+        if (!isTwitchUrl(url)) return;
+        const h = Number(line.match(/RESOLUTION=\d+x(\d+)/)?.[1]) || 0;
+        if (h > 0 && h <= 360 && (!best || h > best.h)) best = { h, url };
+    });
+    if (!best) throw httpError(502, 'no picture-by-picture variant');
+    return { url: best.url, expiresAt };
+}
+async function getPbp(channel) {
+    const now = Date.now();
+    let p = pbps.get(channel);
+    if (!p) {
+        if (pbps.size >= MAX_CHANNELS) pbps.delete(pbps.keys().next().value);
+        p = { url: null, expiresAt: 0, at: 0, text: null, pending: null, failedUntil: 0 };
+        pbps.set(channel, p);
+    }
+    if (p.failedUntil > now) return null;
+    if (p.text !== null && now - p.at < MEDIA_MAX_AGE) return p.text;
+    if (!p.pending) {
+        p.pending = (async () => {
+            try {
+                if (!p.url || Date.now() >= p.expiresAt) Object.assign(p, await startPbp(channel));
+                const res = await upstream(p.url, {}, 'media');
+                if (res.status !== 200) { await res.body?.cancel().catch(() => {}); p.url = null; throw httpError(502, 'picture-by-picture playlist ' + res.status); }
+                p.text = scrub(await res.text());
+                p.at = Date.now();
+                return p.text;
+            } catch {
+                p.failedUntil = Date.now() + 10_000; // the ad is shown meanwhile, better than hammering Twitch
+                p.text = null;
+                return null;
+            }
+        })().finally(() => { p.pending = null; });
+    }
+    return p.pending;
+}
+
+// One playlist of the account's session, after BLOCK_ADS. Anything that can't be swapped goes out as Twitch sent it.
+async function swapFor(e, channel, master, index, text) {
+    if (e.noSwap) return text;
+    // only plain H.264 can take the 360p stream in its place: HEVC/AV1 and audio-only players keep Twitch's playlist
+    if (!/^avc1/.test(master.variants?.[index] || '')) return text;
+    const site = parseMedia(text);
+    if (site.hasMap) { e.noSwap = true; return text; }
+    let pbp = null;
+    if (hasAd(site)) {
+        const t = await getPbp(channel);
+        if (t) pbp = parseMedia(t);
+    }
+    e.swap ??= {};
+    const out = blockAds(e.swap, site, pbp);
+    if (!out) return text;
+    if (out.ads.length) countBlocked(channel, out.ads);
+    return out.text;
 }
 
 // stream key (channel, plus codecs if not the default) -> { master, masterPending, media: Map(index -> { at, text, pending }), lastUsed, negative,
@@ -198,12 +307,15 @@ function entryFor(channel) {
     return e;
 }
 
-async function getMaster(channel, codecs, force = false) {
+// `client` is charged for every request that has to go to Twitch, so one address can't spend the shared budgets by asking for
+// things that are never cached (many channels, codec variants, playlist indexes).
+async function getMaster(channel, codecs, { force = false, client = null } = {}) {
     const e = entryFor(streamKey(channel, codecs));
     if (!force && e.master && Date.now() < e.master.expiresAt) return e.master;
     // offline/unknown channels are remembered briefly so repeated polls don't each cost a Twitch request
     if (e.negative && Date.now() < e.negative.until) throw e.negative.err;
     if (!e.masterPending) {
+        if (client && !client.miss()) throw httpError(429, 'slow down');
         e.masterPending = fetchMaster(channel, codecs)
             .then((m) => { e.master = m; e.negative = null; e.media.clear(); return m; })
             .catch((err) => {
@@ -220,24 +332,26 @@ async function getMaster(channel, codecs, force = false) {
     return e.masterPending;
 }
 
-async function getMedia(channel, codecs, index) {
+async function getMedia(channel, codecs, index, client = null) {
     const key = streamKey(channel, codecs);
     const e = entryFor(key);
     const hit = e.media.get(index);
     if (hit?.text !== undefined && Date.now() - hit.at < MEDIA_MAX_AGE) return hit.text;
     if (hit?.pending) return hit.pending;
+    if (client && !client.miss()) throw httpError(429, 'slow down');
     const pending = (async () => {
-        let master = await getMaster(channel, codecs);
+        let master = await getMaster(channel, codecs, { client });
         if (!master.urls[index]) throw httpError(404, 'unknown playlist');
         let res = await upstream(master.urls[index], {}, 'media');
         if (res.status !== 200) {
             // the session token may have expired early; get a fresh master once
-            master = await getMaster(channel, codecs, true);
+            master = await getMaster(channel, codecs, { force: true, client });
             if (!master.urls[index]) throw httpError(404, 'unknown playlist');
             res = await upstream(master.urls[index], {}, 'media');
         }
         if (res.status !== 200) throw httpError(res.status === 404 ? 404 : 502, 'playlist HTTP ' + res.status);
-        const text = scrub(await res.text());
+        let text = scrub(await res.text());
+        if (BLOCK_ADS) text = await swapFor(e, channel, master, index, text);
         // a master refresh while this was in flight may have renumbered the variants; don't cache across that
         if (e.master === master) e.media.set(index, { at: Date.now(), text });
         e.lastOk = Date.now();
@@ -252,6 +366,96 @@ async function getMedia(channel, codecs, index) {
         e.media.delete(index);
         throw err;
     }
+}
+
+// Ad statistics. The account's playlists have no ads, so nothing can be counted there. Instead, for every channel somebody
+// watches, one logged-out playlist session is polled (lowest quality, playlist only, no segments) and the ads it carries are
+// counted: ads a regular viewer would have had. Counters live in memory, per channel, nothing about viewers is kept.
+// The first session of a channel also sees its preroll; later viewers' prerolls are not counted. Twitch sees one extra
+// logged-out viewer per watched channel. The extension adds the numbers up locally while its user watches the channel.
+const REF_IDLE = 90_000;
+const REF_COOLDOWN = 30_000;
+const refs = new Map(); // channel -> { n, s, seen, startedAt, lastUsed, at (last poll), url, urlExpires, busy, cooldownUntil }
+// ads covered by the swap, counted once each; lastSwap tells the extension that the 360p stream is on
+function countBlocked(channel, ads) {
+    const r = refs.get(channel);
+    if (!r) return;
+    r.lastSwap = Date.now();
+    for (const a of ads) {
+        if (!a.id || r.seen.has(a.id)) continue;
+        r.seen.add(a.id);
+        if (r.seen.size > 500) r.seen.delete(r.seen.values().next().value);
+        r.n += 1;
+        r.s += a.dur;
+    }
+}
+function touchRef(channel) {
+    if (!TRACK) return null;
+    let r = refs.get(channel);
+    if (!r) {
+        // full: idle ones leave by themselves within REF_IDLE; until then new channels just aren't counted
+        if (refs.size >= STATS_MAX) return null;
+        r = { n: 0, s: 0, seen: new Set(), startedAt: Date.now(), lastUsed: 0, at: 0, url: null, urlExpires: 0, busy: false, cooldownUntil: 0 };
+        refs.set(channel, r);
+    }
+    r.lastUsed = Date.now();
+    return r;
+}
+async function startRef(channel, r) {
+    const { spat } = await requestToken(channel, { withAccount: false, kind: 'stats' });
+    if (!spat?.value) throw httpError(404, 'no token');
+    let expires = Date.now() + 10 * 60_000;
+    try { expires = Math.min(expires, JSON.parse(spat.value).expires * 1000 - 60_000); } catch {}
+    const usher = new URL(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8`);
+    usher.search = new URLSearchParams({
+        allow_source: 'true', fast_bread: 'true', p: String((Math.random() * 1e7) | 0), platform: 'web', player_backend: 'mediaplayer',
+        player_type: 'site', playlist_include_framerate: 'true', reassignments_supported: 'true', sig: spat.signature, token: spat.value,
+        supported_codecs: 'h264', transcode_mode: 'cbr_v1',
+    }).toString();
+    const res = await upstream(usher, {}, 'stats');
+    if (res.status !== 200) { await res.body?.cancel().catch(() => {}); throw httpError(res.status === 404 ? 404 : 502, 'usher ' + res.status); }
+    const urls = (await res.text()).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('https://') && isTwitchUrl(l));
+    if (!urls.length) throw httpError(502, 'no variants');
+    r.url = urls[urls.length - 1]; // lowest quality
+    r.urlExpires = expires;
+}
+async function pollRef(channel, r) {
+    r.busy = true;
+    r.at = Date.now();
+    try {
+        if (!r.url || Date.now() >= r.urlExpires) await startRef(channel, r);
+        const res = await upstream(r.url, {}, 'stats');
+        if (res.status !== 200) {
+            await res.body?.cancel().catch(() => {});
+            r.url = null; // expired session or ended stream: start over, after a pause if the channel is gone
+            if (res.status === 404 || res.status === 410) r.cooldownUntil = Date.now() + REF_COOLDOWN;
+            return;
+        }
+        for (const line of (await res.text()).split('\n')) {
+            if (!line.startsWith('#EXT-X-DATERANGE:') || !line.includes('CLASS="twitch-stitched-ad"')) continue;
+            const id = line.match(/ID="([^"]+)"/)?.[1];
+            if (!id || r.seen.has(id)) continue;
+            r.seen.add(id);
+            if (r.seen.size > 500) r.seen.delete(r.seen.values().next().value);
+            r.n += 1;
+            r.s += Number(line.match(/DURATION=([\d.]+)/)?.[1]) || 0;
+        }
+    } catch (err) {
+        if (err.status === 404) r.cooldownUntil = Date.now() + REF_COOLDOWN;
+        r.url = null;
+    } finally {
+        r.busy = false;
+    }
+}
+// with BLOCK_ADS the swap is what counts the ads, no logged-out reference session is needed
+if (STATS && !BLOCK_ADS) {
+    setInterval(() => {
+        const now = Date.now();
+        for (const [channel, r] of refs) {
+            if (now - r.lastUsed > REF_IDLE) { refs.delete(channel); continue; }
+            if (!r.busy && now >= r.cooldownUntil && now - r.at >= STATS_POLL) pollRef(channel, r);
+        }
+    }, 1000).unref();
 }
 
 // Per-client limits. Clients are keyed by IPv4 address or IPv6 /64.
@@ -279,7 +483,7 @@ function clientFor(key) {
             let n = MAX_RATE_KEYS / 10;
             for (const k of clients.keys()) { clients.delete(k); if (--n <= 0) break; }
         }
-        c = { tokens: RATE * 2, at: Date.now(), winStart: Date.now(), chans: new Set() };
+        c = { tokens: RATE * 2, at: Date.now(), winStart: Date.now(), chans: new Set(), miss: bucket(CLIENT_MISS_RATE) };
         clients.set(key, c);
     }
     return c;
@@ -323,9 +527,14 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
         let m = path.match(/^\/master\/([a-z0-9_]{1,25})\.m3u8$/i);
         if (m) {
             const channel = m[1].toLowerCase();
-            if (!allowChannel(client, channel)) return send(429, 'too many channels');
             const codecs = normCodecs(new URLSearchParams(query).get('codecs'));
-            const master = await getMaster(channel, codecs);
+            if (!allowChannel(client, streamKey(channel, codecs))) return send(429, 'too many channels');
+            const master = await getMaster(channel, codecs, { client });
+            touchRef(channel);
+            if (DIRECT_MEDIA) {
+                // already checked to be https Twitch URLs when the master was built
+                return send(200, master.template.replace(/\u0000(\d+)\u0000/g, (_, i) => master.urls[Number(i)]), 'application/vnd.apple.mpegurl');
+            }
             const host = String(req.headers.host || '');
             if (!PUBLIC_URL && !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) throw httpError(400, 'bad host');
             const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
@@ -337,9 +546,22 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
         m = path.match(/^\/media\/([a-z0-9_]{1,25})\/(\d{1,3})\.m3u8$/i);
         if (m) {
             const channel = m[1].toLowerCase();
-            if (!allowChannel(client, channel)) return send(429, 'too many channels');
             const codecs = normCodecs(new URLSearchParams(query).get('codecs'));
-            return send(200, await getMedia(channel, codecs, Number(m[2])), 'application/vnd.apple.mpegurl');
+            if (!allowChannel(client, streamKey(channel, codecs))) return send(429, 'too many channels');
+            const text = await getMedia(channel, codecs, Number(m[2]), client);
+            touchRef(channel);
+            return send(200, text, 'application/vnd.apple.mpegurl');
+        }
+        // { n: ads seen, s: ad seconds, age: ms since counting started for this channel }
+        m = path.match(/^\/ads\/([a-z0-9_]{1,25})$/i);
+        if (m && TRACK) {
+            const channel = m[1].toLowerCase();
+            if (!allowChannel(client, channel)) return send(429, 'too many channels');
+            const r = refs.get(channel);
+            if (!r) return send(200, JSON.stringify({ n: 0, s: 0, age: 0, blocking: false }), 'application/json');
+            r.lastUsed = Date.now(); // with DIRECT_MEDIA the extension's polling is the only sign that someone is still watching
+            const blocking = !!r.lastSwap && Date.now() - r.lastSwap < 6000;
+            return send(200, JSON.stringify({ n: r.n, s: Math.round(r.s), age: Date.now() - r.startedAt, blocking }), 'application/json');
         }
         return send(404, 'not found');
     } catch (err) {
