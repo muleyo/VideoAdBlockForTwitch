@@ -125,7 +125,19 @@ async function requestToken(channel) {
     return { spat, json };
 }
 
-async function fetchMaster(channel) {
+// The player says which codecs it can decode (supported_codecs); 1440p is only offered as HEVC, so a fixed h264 list
+// would hide it. Only these three are accepted, h264 is always kept as the fallback, so there are at most 4 variants.
+const CODEC_ORDER = ['av1', 'h265', 'h264'];
+function normCodecs(raw) {
+    if (!raw) return CODECS;
+    const want = new Set(String(raw).split(',').map((c) => c.trim().toLowerCase()));
+    if (!CODEC_ORDER.some((c) => c !== 'h264' && want.has(c))) return CODECS;
+    return CODEC_ORDER.filter((c) => c === 'h264' || want.has(c)).join(',');
+}
+// cache key: the plain channel name for the default codecs, so the common case stays as it was
+const streamKey = (channel, codecs) => (codecs === CODECS ? channel : `${channel}~${codecs}`);
+
+async function fetchMaster(channel, codecs) {
     const { spat, json } = await requestToken(channel);
     if (!spat?.value) {
         if (json?.errors || json?.error) throw httpError(502, 'access token refused');
@@ -141,7 +153,7 @@ async function fetchMaster(channel) {
     usher.search = new URLSearchParams({
         allow_source: 'true', allow_audio_only: 'true', fast_bread: 'true', p: String((Math.random() * 1e7) | 0),
         platform: 'web', player_backend: 'mediaplayer', player_type: 'site', playlist_include_framerate: 'true',
-        reassignments_supported: 'true', sig: spat.signature, token: spat.value, supported_codecs: CODECS, transcode_mode: 'cbr_v1',
+        reassignments_supported: 'true', sig: spat.signature, token: spat.value, supported_codecs: codecs, transcode_mode: 'cbr_v1',
     }).toString();
     const res = await upstream(usher);
     if (res.status === 404) throw httpError(404, 'channel offline');
@@ -164,7 +176,7 @@ async function fetchMaster(channel) {
     return { template, urls, expiresAt };
 }
 
-// channel -> { master, masterPending, media: Map(index -> { at, text, pending }), lastUsed, negative,
+// stream key (channel, plus codecs if not the default) -> { master, masterPending, media: Map(index -> { at, text, pending }), lastUsed, negative,
 //              lastOk (last successful playlist fetch), checkedAt (last liveness probe), failures (inconclusive probes in a row) }
 const channels = new Map();
 function entryFor(channel) {
@@ -186,13 +198,13 @@ function entryFor(channel) {
     return e;
 }
 
-async function getMaster(channel, force = false) {
-    const e = entryFor(channel);
+async function getMaster(channel, codecs, force = false) {
+    const e = entryFor(streamKey(channel, codecs));
     if (!force && e.master && Date.now() < e.master.expiresAt) return e.master;
     // offline/unknown channels are remembered briefly so repeated polls don't each cost a Twitch request
     if (e.negative && Date.now() < e.negative.until) throw e.negative.err;
     if (!e.masterPending) {
-        e.masterPending = fetchMaster(channel)
+        e.masterPending = fetchMaster(channel, codecs)
             .then((m) => { e.master = m; e.negative = null; e.media.clear(); return m; })
             .catch((err) => {
                 if (err.status === 404) {
@@ -208,18 +220,19 @@ async function getMaster(channel, force = false) {
     return e.masterPending;
 }
 
-async function getMedia(channel, index) {
-    const e = entryFor(channel);
+async function getMedia(channel, codecs, index) {
+    const key = streamKey(channel, codecs);
+    const e = entryFor(key);
     const hit = e.media.get(index);
     if (hit?.text !== undefined && Date.now() - hit.at < MEDIA_MAX_AGE) return hit.text;
     if (hit?.pending) return hit.pending;
     const pending = (async () => {
-        let master = await getMaster(channel);
+        let master = await getMaster(channel, codecs);
         if (!master.urls[index]) throw httpError(404, 'unknown playlist');
         let res = await upstream(master.urls[index], {}, 'media');
         if (res.status !== 200) {
             // the session token may have expired early; get a fresh master once
-            master = await getMaster(channel, true);
+            master = await getMaster(channel, codecs, true);
             if (!master.urls[index]) throw httpError(404, 'unknown playlist');
             res = await upstream(master.urls[index], {}, 'media');
         }
@@ -229,7 +242,7 @@ async function getMedia(channel, index) {
         if (e.master === master) e.media.set(index, { at: Date.now(), text });
         e.lastOk = Date.now();
         e.failures = 0;
-        if (/#EXT-X-ENDLIST/.test(text)) drop(channel, e);
+        if (/#EXT-X-ENDLIST/.test(text)) drop(key, e);
         return text;
     })();
     e.media.set(index, { at: hit?.at ?? 0, text: hit?.text, pending });
@@ -294,7 +307,7 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers
 
 // connectionsCheckingInterval: Node only enforces the header/request timeouts when this sweep runs (30 s by default)
 const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (req, res) => {
-    const path = (req.url || '').split('?')[0];
+    const [path, query = ''] = (req.url || '').split('?');
     const send = (status, body, type = 'text/plain') => {
         res.writeHead(status, { ...CORS, 'Content-Type': type, 'Cache-Control': 'no-store' });
         res.end(body);
@@ -311,19 +324,22 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
         if (m) {
             const channel = m[1].toLowerCase();
             if (!allowChannel(client, channel)) return send(429, 'too many channels');
-            const master = await getMaster(channel);
+            const codecs = normCodecs(new URLSearchParams(query).get('codecs'));
+            const master = await getMaster(channel, codecs);
             const host = String(req.headers.host || '');
             if (!PUBLIC_URL && !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) throw httpError(400, 'bad host');
             const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
             const base = PUBLIC_URL || `${proto}://${host}`;
-            const text = master.template.replace(/\u0000(\d+)\u0000/g, (_, i) => `${base}/media/${channel}/${i}.m3u8`);
+            const suffix = codecs === CODECS ? '' : `?codecs=${codecs}`;
+            const text = master.template.replace(/\u0000(\d+)\u0000/g, (_, i) => `${base}/media/${channel}/${i}.m3u8${suffix}`);
             return send(200, text, 'application/vnd.apple.mpegurl');
         }
         m = path.match(/^\/media\/([a-z0-9_]{1,25})\/(\d{1,3})\.m3u8$/i);
         if (m) {
             const channel = m[1].toLowerCase();
             if (!allowChannel(client, channel)) return send(429, 'too many channels');
-            return send(200, await getMedia(channel, Number(m[2])), 'application/vnd.apple.mpegurl');
+            const codecs = normCodecs(new URLSearchParams(query).get('codecs'));
+            return send(200, await getMedia(channel, codecs, Number(m[2])), 'application/vnd.apple.mpegurl');
         }
         return send(404, 'not found');
     } catch (err) {

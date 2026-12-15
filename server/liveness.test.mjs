@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const calls = { usher: 0, variant: 0 };
+const calls = { usher: 0, variant: 0, codecs: [] };
 const live = new Set(['alive', 'dies']);
 
 globalThis.fetch = async (url) => {
@@ -13,6 +13,7 @@ globalThis.fetch = async (url) => {
     }
     if (u.hostname === 'usher.ttvnw.net') {
         calls.usher++;
+        calls.codecs.push(u.searchParams.get('supported_codecs'));
         const channel = u.pathname.split('/').pop().replace('.m3u8', '');
         if (!live.has(channel)) return new Response('offline', { status: 404 });
         return new Response(`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://video-weaver.test.hls.ttvnw.net/v1/${channel}.m3u8\n`);
@@ -45,6 +46,18 @@ test('a master is cached: a second request does not ask Twitch again', async () 
     assert.equal((await request('/master/alive.m3u8')).status, 200);
     assert.equal((await request('/master/alive.m3u8')).status, 200);
     assert.equal(calls.usher - before, 1);
+});
+
+test('the viewer\'s codecs decide what Twitch is asked for, h264 stays as fallback, junk is ignored', async () => {
+    const hevc = await request('/master/alive.m3u8?codecs=av1%2Ch265%2Ch264');
+    assert.equal(calls.codecs.at(-1), 'av1,h265,h264');
+    assert.match(hevc.body, /\/media\/alive\/0\.m3u8\?codecs=av1,h265,h264/, 'media links keep the codecs');
+    await request('/master/alive.m3u8?codecs=h265');
+    assert.equal(calls.codecs.at(-1), 'h265,h264');
+    const before = calls.usher;
+    await request('/master/alive.m3u8?codecs=evil%2Cvp9');
+    assert.equal(calls.usher, before, 'unknown codecs fall back to the cached default master');
+    assert.equal((await request('/media/alive/0.m3u8?codecs=av1,h265,h264')).status, 200);
 });
 
 test('an idle live stream is probed and stays cached', async () => {

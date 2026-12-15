@@ -119,7 +119,7 @@ All optional. A value that is not a positive number stops the server at startup.
 | `PUBLIC_URL` | from request | Base address written into playlists, for example `https://example.com` |
 | `TRUST_PROXY` | `false` | Take the client IP from `CF-Connecting-IP`. Only set it when the server is reachable solely through the tunnel (the compose file does) |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address (the image sets `HOST=0.0.0.0`) |
-| `SUPPORTED_CODECS` | `h264` | Codecs requested from Twitch |
+| `SUPPORTED_CODECS` | `h264` | Codecs requested from Twitch when the viewer's player doesn't say what it supports. Players that do (the extension forwards it) get what they can decode, which is how 1440p, offered as HEVC, shows up |
 | `RATE_PER_SEC` | `20` | Requests per second per client (IPv6 counted per /64), burst is twice that |
 | `CHANNELS_PER_IP` | `20` | Distinct channels one client may open per minute |
 | `MAX_CHANNELS` | `1000` | Streams kept in memory, least recently used is dropped |

@@ -34,8 +34,17 @@ async function syncRule() {
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
     const server = SERVER_RE.test(stored) ? stored : DEFAULT_SERVER;
     const enabled = onOffTTV !== 'false' && (await serverIsUp(server));
+    // the first rule forwards the player's supported_codecs so the server can offer HEVC/AV1 (1440p); the second is the catch-all
     const addRules = enabled ? [{
         id: RULE_ID,
+        priority: 2,
+        action: { type: 'redirect', redirect: { regexSubstitution: server + '/master/\\1.m3u8?codecs=\\2' } },
+        condition: {
+            regexFilter: '^https://usher\\.ttvnw\\.net/api/(?:v2/)?channel/hls/([a-zA-Z0-9_]+)\\.m3u8\\?(?:[^#]*&)?supported_codecs=([a-zA-Z0-9%,]*)(?:&.*)?$',
+            resourceTypes: ['xmlhttprequest', 'other'],
+        },
+    }, {
+        id: RULE_ID + 1,
         priority: 1,
         action: { type: 'redirect', redirect: { regexSubstitution: server + '/master/\\1.m3u8' } },
         condition: {
@@ -43,7 +52,7 @@ async function syncRule() {
             resourceTypes: ['xmlhttprequest', 'other'],
         },
     }] : [];
-    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [RULE_ID], addRules });
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [RULE_ID, RULE_ID + 1], addRules });
 }
 
 // Serialize so overlapping triggers can't race on the rule.
