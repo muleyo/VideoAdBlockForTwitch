@@ -22,21 +22,21 @@
                     <strong id="status-title">Checking server</strong>
                     <span id="status-detail"></span>
                 </div>
-                <label class="switch">
+                <label class="switch" data-tip="Turn Twitch Adblock on or off" data-tip-align="end">
                     <input type="checkbox" name="checkbox_ad" aria-label="Turn Twitch Adblock on or off" checked />
                     <span class="slider"></span>
                 </label>
             </div>
         </section>
 
-        <section class="card" id="stats" title="Estimated from a logged-out viewer on the same channel">
-            <div class="stat-row">
+        <section class="card" id="stats">
+            <div class="stat-row" data-tip="Ads the server covered while you watched. An estimate.">
                 <div class="stat"><strong id="stat-ads">0</strong><span>ads blocked</span></div>
                 <div class="stat"><strong id="stat-time">0 s</strong><span>of ads skipped</span></div>
             </div>
             <p class="hint">
                 <span id="stat-since">Estimate, counts while you watch.</span>
-                <button type="button" class="link" id="stats-reset">Reset</button>
+                <button type="button" class="link" id="stats-reset" data-tip="Set the totals back to zero" data-tip-align="end">Reset</button>
             </p>
         </section>
 
@@ -46,14 +46,14 @@
                     <strong>Support streamers</strong>
                     <span>Muted ads in a small corner player</span>
                 </div>
-                <label class="switch">
+                <label class="switch" data-tip="Plays the ads muted in a small corner player, so the streamer gets paid for them" data-tip-align="end">
                     <input type="checkbox" name="support" aria-label="Play ads muted in a small player to support the streamer" />
                     <span class="slider"></span>
                 </label>
             </div>
         </section>
 
-        <button type="button" class="btn" id="reload">Reload Twitch tabs</button>
+        <button type="button" class="btn" id="reload" data-tip="Reloads every open Twitch tab so the new settings apply">Reload Twitch tabs</button>
 
         <details class="card">
             <summary>Server</summary>
@@ -67,8 +67,8 @@
         <a class="donate" href="https://pay.muleyo.dev/?donation=true" target="_blank" rel="noopener">Support this extension ❤️</a>
 
         <footer>
-            <a href="https://github.com/muleyo/VideoAdBlockForTwitch" target="_blank" rel="noopener" title="Source code on GitHub"><img src="github.png" alt="GitHub" /></a>
-            <a href="https://discord.gg/PSgWqf3v8V" target="_blank" rel="noopener" title="Discord"><img src="discord.png" alt="Discord" /></a>
+            <a href="https://github.com/muleyo/VideoAdBlockForTwitch" target="_blank" rel="noopener" data-tip="Source code on GitHub"><img src="github.png" alt="GitHub" /></a>
+            <a href="https://discord.gg/cmH7WYUxkq" target="_blank" rel="noopener" data-tip="Join the Discord"><img src="discord.png" alt="Discord" /></a>
             <span id="version"></span>
         </footer>
 

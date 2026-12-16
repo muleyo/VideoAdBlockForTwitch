@@ -411,6 +411,58 @@ footer img {
     height: 20px;
 }
 
+/* Tooltips: the browser's own title tooltips are slow, tiny and unstyled. */
+[data-tip] {
+    position: relative;
+}
+
+[data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    z-index: 10;
+    width: max-content;
+    max-width: 230px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--text);
+    color: var(--bg);
+    font: 400 12px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', Helvetica, Arial, sans-serif;
+    text-align: left;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    transform: translate(-50%, 3px);
+    pointer-events: none;
+    transition: opacity 0.12s, transform 0.12s;
+}
+
+[data-tip][data-tip-align='end']::after {
+    left: auto;
+    right: 0;
+    transform: translateY(3px);
+}
+
+[data-tip]:hover::after,
+[data-tip]:focus-visible::after,
+[data-tip]:has(:focus-visible)::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    transition-delay: 0.3s;
+}
+
+[data-tip][data-tip-align='end']:hover::after,
+[data-tip][data-tip-align='end']:focus-visible::after,
+[data-tip][data-tip-align='end']:has(:focus-visible)::after {
+    transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-tip]::after {
+        transition: none;
+    }
+}
+
 .notice {
     margin: 0 0 12px;
     color: var(--muted);
