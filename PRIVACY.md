@@ -10,7 +10,7 @@ Twitch Adblock redirects the Twitch player's stream playlist request to a playli
 
 **What the extension stores.** Its own settings (on/off, the server address, the "support streamers" option) and the ad counters shown in the popup, in your browser's local extension storage. They never leave your browser.
 
-**Other requests.** The extension checks the server's `/health` address every 30 seconds to know whether to step aside. While you watch a channel it also asks the server for `/ads/<channel>` every 4 seconds, which carries the channel name only, to count ads for the popup and to know when to show "Blocking ads...". The server's answer is a few numbers about that channel. It makes no other network requests of its own.
+**Other requests.** While a Twitch page is open (a twitch.tv tab, or a Twitch player embedded on another site) the extension checks the server's `/health` address every 30 seconds to know whether to step aside. With no Twitch page open it makes no requests to the server. While you watch a channel it also asks the server for `/ads/<channel>` every 4 seconds, which carries the channel name only, to count ads for the popup and to know when to show "Blocking ads...". The server's answer is a few numbers about that channel. It makes no other network requests of its own.
 
 **Statistics on the server.** To have something to count, the server either counts the ads it replaced with the live stream, or polls one logged-out Twitch playlist for each channel that is being watched and counts the ads in it. The counters are per channel, kept in memory only, and contain nothing about viewers. They can be read by anyone who asks the server, so someone could tell that a channel is being watched through this server, but not by whom.
 
