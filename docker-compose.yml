@@ -8,7 +8,7 @@ services:
       REQUIRE_TURBO: ${REQUIRE_TURBO:-false}
       BLOCK_ADS: ${BLOCK_ADS:-true}
       TRUST_PROXY: "true"
-    # nothing is logged (the server writes no logs; this also drops startup errors, see README)
+    # nothing is logged (the server writes no logs; this also drops startup errors, see server/README.md)
     logging:
       driver: none
     # not published to the host: only the tunnel container can reach it
