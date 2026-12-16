@@ -29,11 +29,37 @@ async function serverIsUp(server) {
 // Same shape the popup accepts; the value ends up in a regexSubstitution, so nothing else may get through.
 const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 
+// The server is only contacted while Twitch is open: a twitch.tv tab, or a player embedded on another site (it pings us).
+const TWITCH_TABS = 'https://*.twitch.tv/*';
+const TWITCH_URL_RE = /^https:\/\/([a-z0-9-]+\.)*twitch\.tv\//i;
+const EMBED_TTL = 150_000; // embedded players ping every minute
+async function twitchOpen() {
+    const { embedSeenTTV } = await chrome.storage.session.get('embedSeenTTV');
+    if (Date.now() - (embedSeenTTV || 0) < EMBED_TTL) return true;
+    return (await chrome.tabs.query({ url: TWITCH_TABS })).length > 0;
+}
+
+// Bursts of page loads share one answer.
+let lastCheck = { server: '', at: 0, up: false };
+async function serverUp(server) {
+    if (lastCheck.server === server && Date.now() - lastCheck.at < 20_000) return lastCheck.up;
+    const up = await serverIsUp(server);
+    lastCheck = { server, at: Date.now(), up };
+    return up;
+}
+
 async function syncRule() {
     const { onOffTTV, serverUrlTTV, supportTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'supportTTV']);
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
     const server = SERVER_RE.test(stored) ? stored : DEFAULT_SERVER;
-    const enabled = onOffTTV !== 'false' && (await serverIsUp(server));
+    const open = await twitchOpen();
+    // the health check only runs on this alarm, and only while Twitch is open
+    if (open) {
+        if (!(await chrome.alarms.get('server-check'))) chrome.alarms.create('server-check', { periodInMinutes: 0.5 });
+    } else {
+        await chrome.alarms.clear('server-check');
+    }
+    const enabled = open && onOffTTV !== 'false' && (await serverUp(server));
     // the first rule forwards the player's supported_codecs so the server can offer HEVC/AV1 (1440p); the second is the catch-all
     const addRules = enabled ? [{
         id: RULE_ID,
@@ -75,7 +101,12 @@ async function syncRule() {
 // Serialized so two tabs can't overwrite each other's update.
 let statsChain = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender) => {
-    if (sender.id !== chrome.runtime.id || msg?.type !== 'ads') return;
+    if (sender.id !== chrome.runtime.id) return;
+    if (msg?.type === 'wake') {
+        chrome.storage.session.set({ embedSeenTTV: Date.now() }).then(queueSync).catch(console.error);
+        return;
+    }
+    if (msg?.type !== 'ads') return;
     const n = Math.min(Math.max(Math.floor(Number(msg.n)) || 0, 0), 50);
     const s = Math.min(Math.max(Number(msg.s) || 0, 0), 3600);
     if (!n && !s) return;
@@ -94,10 +125,14 @@ function queueSync() {
 
 chrome.runtime.onInstalled.addListener((details) => {
     handleInstalled(details);
-    chrome.alarms.create('server-check', { periodInMinutes: 0.5 });
     queueSync();
 });
 chrome.runtime.onStartup.addListener(queueSync);
+// a Twitch page starts loading (before its player asks for a playlist), or a tab goes away
+chrome.tabs.onUpdated.addListener((id, info, tab) => {
+    if (info.status === 'loading' && TWITCH_URL_RE.test(tab.url || '')) queueSync();
+});
+chrome.tabs.onRemoved.addListener(queueSync);
 chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === 'server-check') queueSync();
 });
