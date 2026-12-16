@@ -143,7 +143,7 @@ All optional. A value that is not a positive number stops the server at startup.
 
 - **Caching.** One session per live channel, playlists cached for about 1.5 seconds, so many viewers cost Twitch one request.
 - **Liveness.** Cached streams that nobody is fetching are probed. A stream that has ended (404/410, `#EXT-X-ENDLIST`, expired session) or fails three probes in a row is dropped, and the next request for that streamer caches it again.
-- **Health.** `GET /health` returns 503 when Twitch says the account has no Turbo (it asks every `ACCOUNT_CHECK_SEC`, default 10 minutes). The extension checks it every 30 seconds.
+- **Health.** `GET /health` returns 503 when Twitch says the account has no Turbo (it asks every `ACCOUNT_CHECK_SEC`, default 10 minutes). While a Twitch page is open the extension checks it every 30 seconds, and not at all otherwise.
 - **Ad swap (`BLOCK_ADS`).** When the account's playlist shows an ad (a break, or a preroll when a stream starts), the server answers with the matching stretch of the same broadcast from its picture-by-picture session instead: 360p, no ads. The two are lined up by their program date times, and the server numbers what it serves itself so the player sees one continuous stream when the picture changes and when it changes back. What it can't do: players that pick an HEVC or AV1 variant keep Twitch's playlist, and so do audio-only players, because only H.264 can take the 360p stream in its place; the picture is 360p for the whole break; and the streamer is not paid for those ads. It relies on how Twitch serves picture-by-picture, which can change at any time.
 - **Statistics.** Without `BLOCK_ADS` the account's playlists carry no ads that could be counted, so the numbers come from a logged-out reference session. With `BLOCK_ADS` the ads the swap covered are counted instead (each once), and no reference session is polled. The reference session works like this: for every channel somebody watches, the server polls one logged-out playlist (lowest quality, playlist only, no video) and counts the ads in it, which are the ads a regular viewer would have gotten. `GET /ads/<channel>` returns `{ "n": ads, "s": seconds, "age": ms }`. Counters are per channel, live in memory and are dropped 90 seconds after the last viewer. The first session of a channel also sees its preroll, later viewers' prerolls are not counted, so the numbers are an estimate. Twitch sees one extra logged-out viewer per watched channel. The answer is public, so anyone can poll it and tell that somebody on this server watches a channel.
 - **Limits.** Per-client rate and channel limits, separate global caps for new streams and playlist refreshes, and an 8 second timeout on every request to Twitch.
@@ -192,7 +192,7 @@ Running the server costs money, and a Turbo account is a subscription. If the ex
 
 [**Donate**](https://pay.muleyo.dev/?donation=true)
 
-Questions and help: [Discord](https://discord.gg/PSgWqf3v8V).
+Questions and help: [Discord](https://discord.gg/cmH7WYUxkq), or [open an issue](https://github.com/muleyo/VideoAdBlockForTwitch/issues).
 
 ## License
 
