@@ -6,7 +6,6 @@ services:
       TWITCH_AUTH_TOKEN: ${TWITCH_AUTH_TOKEN:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       REQUIRE_TURBO: ${REQUIRE_TURBO:-false}
-      DIRECT_MEDIA: ${DIRECT_MEDIA:-false}
       BLOCK_ADS: ${BLOCK_ADS:-true}
       TRUST_PROXY: "true"
     # nothing is logged (the server writes no logs; this also drops startup errors, see README)

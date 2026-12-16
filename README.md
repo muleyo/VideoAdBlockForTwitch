@@ -114,7 +114,7 @@ Node 18 or newer, no dependencies. It listens on `127.0.0.1:8787`. Twitch's play
 
 ### Settings
 
-All optional. A value that is not a positive number stops the server at startup.
+All optional. The rest (rate limits, cache and liveness timings, ...) is fixed.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -122,24 +122,8 @@ All optional. A value that is not a positive number stops the server at startup.
 | `PUBLIC_URL` | from request | Base address written into playlists, for example `https://example.com` |
 | `TRUST_PROXY` | `false` | Take the client IP from `CF-Connecting-IP`. Only set it when the server is reachable solely through the tunnel (the compose file does) |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address (the image sets `HOST=0.0.0.0`) |
-| `SUPPORTED_CODECS` | `h264` | Codecs requested from Twitch when the viewer's player doesn't say what it supports. Players that do (the extension forwards it) get what they can decode, which is how 1440p, offered as HEVC, shows up |
-| `RATE_PER_SEC` | `20` | Requests per second per client (IPv6 counted per /64), burst is twice that |
-| `CHANNELS_PER_IP` | `20` | Distinct channels one client may open per minute |
-| `MAX_CHANNELS` | `1000` | Streams kept in memory, least recently used is dropped |
-| `UPSTREAM_MASTER_PER_SEC` | `20` | Requests to Twitch for new streams, all clients together |
-| `UPSTREAM_MEDIA_PER_SEC` | `150` | Playlist refresh requests to Twitch, all clients together |
-| `LIVENESS_INTERVAL_SEC` | `60` | A cached stream nobody has fetched for this long is probed |
-| `LIVENESS_BATCH` | `100` | Most streams probed per sweep |
-| `NEGATIVE_TTL_SEC` | `5` | How long an offline channel is remembered |
-| `DIRECT_MEDIA` | `false` | `true`: the master lists Twitch's own media playlist URLs, so viewers poll Twitch directly and the server only serves masters. Experimental. Playlist URLs expire with Twitch's 20 minute token, so the player has to fetch a new master by itself, and Twitch sees the viewers' own addresses polling one session. Needs no change in the extension. Needs `BLOCK_ADS=false`, so there is no ad swap |
-| `REQUIRE_TURBO` | `false` | `true`: the server asks Twitch every `ACCOUNT_CHECK_SEC` whether the account has Turbo, and `/health` returns 503 when it doesn't, so the extension steps aside instead of serving ads. For hosts who rely on a Turbo account. Needs `TWITCH_AUTH_TOKEN`, and the server refuses to start if Twitch rejects the token |
-| `ACCOUNT_CHECK_SEC` | `600` | With `REQUIRE_TURBO`: how often the server asks Twitch whether the account has Turbo |
-| `BLOCK_ADS` | `true` | While a playlist carries an ad, the server serves the live stream's picture-by-picture playlist (360p, no ads) for the length of the break instead, and counts the ads that way. The extension shows "Blocking ads..." on the player meanwhile. `false` turns the swap off and serves Twitch's playlists as they come. Cannot be combined with `DIRECT_MEDIA` |
-| `CLIENT_MISS_PER_SEC` | `6` | Requests per second one client may make that cost a request to Twitch (not served from the cache), burst is twice that |
-| `STATS` | `true` | `false` turns the ad statistics off |
-| `STATS_MAX_CHANNELS` | `200` | Channels whose ads are counted at once |
-| `STATS_POLL_SEC` | `6` | How often a watched channel's logged-out reference playlist is polled for ads |
-| `STATS_PER_SEC` | `20` | Requests per second to Twitch for the statistics, all channels together. A separate budget, playback never waits for it |
+| `REQUIRE_TURBO` | `false` | `true`: the server asks Twitch every 10 minutes whether the account has Turbo, and `/health` returns 503 when it doesn't, so the extension steps aside instead of serving ads. For hosts who rely on a Turbo account. Needs `TWITCH_AUTH_TOKEN`, and the server refuses to start if Twitch rejects the token |
+| `BLOCK_ADS` | `true` | While a playlist carries an ad, the server serves the live stream's picture-by-picture playlist (360p, no ads) for the length of the break instead, and counts the ads that way. The extension shows "Blocking ads..." on the player meanwhile. `false` turns the swap off and serves Twitch's playlists as they come. |
 
 ### How the server behaves
 
