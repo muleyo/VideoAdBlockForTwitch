@@ -1,10 +1,13 @@
-// Serves Twitch HLS playlists fetched with a Twitch account that has Turbo, so they carry no ads.
+// Serves Twitch HLS playlists with the ad breaks replaced by the live stream's own ad-free 360p feed (picture-by-picture).
 // The video segments are not proxied: playlists point at Twitch's CDN and clients fetch them directly.
 //
 //   TWITCH_AUTH_TOKEN=<auth-token cookie> node server/server.mjs
 //
-// Env (all optional except the token for real use; invalid numbers abort startup):
-//   TWITCH_AUTH_TOKEN        auth-token cookie of the Turbo account. Without it the server fetches as a logged-out viewer (testing only).
+// Env (all optional; invalid numbers abort startup):
+//   TWITCH_AUTH_TOKEN        auth-token cookie of a Twitch account to fetch as. Optional: without it, or once Twitch refuses it, the server fetches logged out.
+//   REQUIRE_TURBO            "true": ask Twitch whether the account has Turbo and let /health return 503 when it doesn't, so the extension steps
+//                            aside (for hosts that rely on a Turbo account instead of the ad swap; needs TWITCH_AUTH_TOKEN). Default false
+//   ACCOUNT_CHECK_SEC        with REQUIRE_TURBO: how often the account is asked, default 600
 //   PORT / HOST              listen address, default 8787 / 127.0.0.1 (the Docker image sets HOST=0.0.0.0)
 //   PUBLIC_URL               base URL written into playlists, default derived from the request
 //   TRUST_PROXY              "true" only when the server is reachable solely through cloudflared: client IP comes from CF-Connecting-IP
@@ -17,13 +20,12 @@
 //   LIVENESS_INTERVAL_SEC    a cached stream nobody has fetched for this long gets probed; dead ones are dropped, default 60
 //   LIVENESS_BATCH           most streams probed per sweep, default 100
 //   NEGATIVE_TTL_SEC         how long an offline/unknown channel is remembered before Twitch is asked again, default 5
-//   ACCOUNT_CHECK_SEC        how often the account is asked whether it has Turbo, default 600
-//   REQUIRE_TURBO            "false" to keep /health green even if the account has no Turbo, default true
 //   DIRECT_MEDIA             "true": the master lists Twitch's own media playlist URLs, so viewers poll Twitch directly and the server only
 //                            serves masters (no per-viewer load, no playlist budget). Playlist URLs die with the 20 minute token, so masters
 //                            are refreshed every 8 minutes and the player has to fetch a new one before its URLs expire. Default false
-//   BLOCK_ADS                "true": when the account's playlist carries an ad, serve the live stream's picture-by-picture playlist (360p, no ads)
-//                            for the length of the break instead, and count the ads that way. Needs proxied playlists (not DIRECT_MEDIA). Default false
+//   BLOCK_ADS                "false" turns the ad swap off. By default, when a playlist carries an ad, the live stream's picture-by-picture playlist
+//                            (360p, no ads) is served for the length of the break instead, and the ads are counted that way. Needs proxied
+//                            playlists, so DIRECT_MEDIA needs BLOCK_ADS=false. Default true
 //   CLIENT_MISS_PER_SEC      requests per second one client may make that cost a request to Twitch (cache misses), burst is 2x, default 6
 //   STATS                    "false" turns the ad statistics off (see /ads/<channel>), default on
 //   STATS_MAX_CHANNELS       channels whose ads are counted at once, default 200
@@ -59,10 +61,12 @@ const UPSTREAM_MEDIA_RATE = num('UPSTREAM_MEDIA_PER_SEC', 150);
 const LIVENESS_INTERVAL = num('LIVENESS_INTERVAL_SEC', 60) * 1000;
 const LIVENESS_BATCH = num('LIVENESS_BATCH', 100);
 const NEGATIVE_TTL = num('NEGATIVE_TTL_SEC', 5) * 1000;
-const REQUIRE_TURBO = process.env.REQUIRE_TURBO !== 'false';
+const REQUIRE_TURBO = process.env.REQUIRE_TURBO === 'true';
+if (REQUIRE_TURBO && !process.env.TWITCH_AUTH_TOKEN) fail('REQUIRE_TURBO needs TWITCH_AUTH_TOKEN');
+const ACCOUNT_CHECK_MS = num('ACCOUNT_CHECK_SEC', 600) * 1000;
 const DIRECT_MEDIA = process.env.DIRECT_MEDIA === 'true';
-const BLOCK_ADS = process.env.BLOCK_ADS === 'true';
-if (BLOCK_ADS && DIRECT_MEDIA) fail('BLOCK_ADS needs the server to serve the playlists, it cannot be combined with DIRECT_MEDIA');
+const BLOCK_ADS = process.env.BLOCK_ADS !== 'false';
+if (BLOCK_ADS && DIRECT_MEDIA) fail('the ad swap needs the server to serve the playlists: DIRECT_MEDIA needs BLOCK_ADS=false');
 const STATS = process.env.STATS !== 'false';
 // counters (and the "blocking" flag) exist when ads are counted from a logged-out reference session (STATS) or from the swap (BLOCK_ADS)
 const TRACK = STATS || BLOCK_ADS;
@@ -73,7 +77,6 @@ const MASTER_MAX_AGE = 15 * 60 * 1000;
 const MEDIA_MAX_AGE = 1500;
 const IDLE_MS = 10 * 60 * 1000;
 const UPSTREAM_TIMEOUT = 8000;
-const ACCOUNT_CHECK_MS = num('ACCOUNT_CHECK_SEC', 600) * 1000;
 const MAX_RATE_KEYS = 200_000;
 const deviceId = randomBytes(16).toString('hex');
 
@@ -117,10 +120,9 @@ const upstream = (url, init = {}, kind = 'master') => {
 // Twitch puts the requester's IP into playlists (e.g. a USER-IP session-data line); never pass that on to clients.
 const scrub = (text) => text.replaceAll('\u0000', '').split('\n').filter((l) => !/USER-IP/i.test(l)).join('\n');
 
-// What Twitch says about the account (currentUser.hasTurbo). /health goes red when the account has no Turbo, which makes
-// the extension step aside instead of serving viewers a playlist with ads. The playback token's own "turbo"/"show_ads"
-// flags are not used: an account that plays ad-free (clean playlists where a logged-out viewer gets a preroll) still
-// shows turbo=false and show_ads=true there. The record is not proof either, see REQUIRE_TURBO.
+// What Twitch says about the account (currentUser.hasTurbo), only asked with REQUIRE_TURBO. /health goes red when the account
+// has no Turbo, which makes the extension step aside instead of serving viewers a playlist with ads. The playback token's own
+// "turbo"/"show_ads" flags are not used: an account that plays ad-free still shows turbo=false and show_ads=true there.
 const account = { adFree: true, refused: false };
 async function checkAccount() {
     const headers = { 'Client-ID': CLIENT_ID, 'X-Device-Id': deviceId, Authorization: 'OAuth ' + AUTH };
@@ -132,18 +134,27 @@ async function checkAccount() {
     // anything else (network trouble, Twitch errors) says nothing about the account: keep the last answer
 }
 
+// The login is a convenience, not a requirement: the ad swap works logged out. Once Twitch refuses the token (expired,
+// revoked, account closed) the server carries on without it instead of failing every request.
+let authOk = true;
 async function requestToken(channel, { withAccount = true, kind = 'master', playerType = 'site' } = {}) {
-    const headers = { 'Client-ID': CLIENT_ID, 'X-Device-Id': deviceId };
-    if (AUTH && withAccount) headers.Authorization = 'OAuth ' + AUTH;
-    const body = {
+    const body = JSON.stringify({
         operationName: 'PlaybackAccessToken',
         variables: { isLive: true, login: channel, isVod: false, vodID: '', playerType, platform: 'web' },
         extensions: { persistedQuery: { version: 1, sha256Hash: TOKEN_HASH } },
-    };
-    const res = await upstream('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) }, kind);
-    const json = await res.json().catch(() => null);
-    const spat = json?.data?.streamPlaybackAccessToken;
-    return { spat, json };
+    });
+    for (const useAuth of AUTH && authOk && withAccount ? [true, false] : [false]) {
+        const headers = { 'Client-ID': CLIENT_ID, 'X-Device-Id': deviceId };
+        if (useAuth) headers.Authorization = 'OAuth ' + AUTH;
+        const res = await upstream('https://gql.twitch.tv/gql', { method: 'POST', headers, body }, kind);
+        if (useAuth && (res.status === 401 || res.status === 403)) {
+            authOk = false;
+            await res.body?.cancel().catch(() => {});
+            continue;
+        }
+        const json = await res.json().catch(() => null);
+        return { spat: json?.data?.streamPlaybackAccessToken, json };
+    }
 }
 
 // The player says which codecs it can decode (supported_codecs); 1440p is only offered as HEVC, so a fixed h264 list
@@ -516,9 +527,7 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
     };
     if (req.method === 'OPTIONS') return send(204, '');
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'method not allowed');
-    if (path === '/health') {
-        return AUTH && REQUIRE_TURBO && !account.adFree ? send(503, 'unhealthy') : send(200, 'ok');
-    }
+    if (path === '/health') return REQUIRE_TURBO && !account.adFree ? send(503, 'unhealthy') : send(200, 'ok');
     const client = clientFor(clientKey(req));
     if (!allow(client)) return send(429, 'slow down');
     try {
@@ -620,7 +629,7 @@ setInterval(() => {
     for (const [key, c] of clients) if (now - c.at > 60_000) clients.delete(key);
 }, 60_000).unref();
 
-if (AUTH) {
+if (REQUIRE_TURBO) {
     const check = () => checkAccount().catch(() => {});
     await check();
     // startup configuration checks only, nothing about viewers
