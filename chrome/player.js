@@ -1,5 +1,10 @@
 'use strict';
 
+// A player embedded on another site has no twitch.tv tab: tell the background one is open, so the server rule stays on
+const wake = () => chrome.runtime.sendMessage({ type: 'wake' }).catch(() => {});
+wake();
+setInterval(wake, 60_000);
+
 // Runs inside player.twitch.tv frames, but only does anything in the extension's own small ad player: it asks for the lowest
 // quality, the picture is not meant to be watched, and it keeps the bandwidth down. A frame's name is chosen by whoever embeds
 // it, so it also has to sit on www.twitch.tv: another site must not be able to change the viewer's player settings.
