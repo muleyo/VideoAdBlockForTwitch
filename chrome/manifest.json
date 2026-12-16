@@ -1,5 +1,5 @@
 {
-    "description": "Plays Twitch streams without ads, using a Turbo-backed playlist server.",
+    "description": "Plays Twitch streams without ad breaks: a playlist server swaps each break for the live stream in 360p.",
     "manifest_version": 3,
     "name": "Twitch Adblock",
     "version": "0.0.0",
