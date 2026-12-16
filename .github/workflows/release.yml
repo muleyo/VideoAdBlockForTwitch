@@ -35,6 +35,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           persist-credentials: false
+          fetch-depth: 0 # the notes list the commits since the previous tag
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -52,6 +53,28 @@ jobs:
             mv "$browser/manifest.tmp" "$browser/manifest.json"
           done
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # GitHub's --generate-notes only lists merged pull requests, so commits pushed straight to the branch never show up.
+      # The notes are the subject lines of the commits since the previous version tag, written to a file (never pasted into a
+      # shell command) and used for the GitHub release and for the Mozilla listing.
+      - name: Write the release notes
+        run: |
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --match '[0-9]*' "$TAG^" 2>/dev/null || true)
+          range="$TAG"
+          [ -n "$prev" ] && range="$prev..$TAG"
+          git log --no-merges -n 100 --format='- %s' "$range" > "$RUNNER_TEMP/changes.txt"
+          [ -s "$RUNNER_TEMP/changes.txt" ] || echo '- Maintenance release.' > "$RUNNER_TEMP/changes.txt"
+          {
+            echo "## What's changed"
+            echo
+            cat "$RUNNER_TEMP/changes.txt"
+            if [ -n "$prev" ]; then
+              echo
+              echo "Full changelog: $GITHUB_SERVER_URL/$GH_REPO/compare/$prev...$TAG"
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          echo "NOTES=$RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/notes.md"
 
       - name: Server tests
         run: node --test --test-force-exit server/*.test.mjs
@@ -85,8 +108,9 @@ jobs:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
+          jq --rawfile n "$NOTES" '.version.release_notes["en-US"] = $n' .github/amo-metadata.json > "$RUNNER_TEMP/amo-metadata.json"
           "$WEB_EXT" sign --source-dir firefox --artifacts-dir signed-listed --channel listed \
-            --amo-metadata .github/amo-metadata.json --approval-timeout 0 \
+            --amo-metadata "$RUNNER_TEMP/amo-metadata.json" --approval-timeout 0 \
             --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
 
       # 2) A separate, unlisted ("private") add-on with its own ID. Mozilla signs it within minutes and it is attached to
@@ -177,5 +201,5 @@ jobs:
             # a release for this tag already exists (for example created in the web UI): attach the files to it
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "$TAG" --generate-notes
+            gh release create "$TAG" dist/* --title "$TAG" --notes-file "$NOTES"
           fi
