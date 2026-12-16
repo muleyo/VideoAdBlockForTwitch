@@ -24,9 +24,9 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. The extension sends the player's playlist request to a small server, the server fetches the playlist with a Twitch account that has Turbo, and that playlist has no ads in it. The video itself still comes straight from Twitch.
+Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. The extension sends the player's playlist request to a small server, and when a playlist has an ad in it, the server swaps the break for the same broadcast's ad-free 360p feed (the stream Twitch serves for picture-by-picture). The video itself still comes straight from Twitch.
 
-In our tests, Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. A playlist fetched with a Turbo account avoids the problem.
+In our tests, Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. The picture-by-picture feed stays clean, so playback carries on, at 360p for the length of the break, and goes back to full quality afterwards.
 
 <p align="center">
   <img src="assets/popup.png" alt="The extension popup: active, paused and server unreachable" width="100%">
@@ -40,21 +40,23 @@ sequenceDiagram
     participant S as Playlist server
     participant T as Twitch
     P->>S: playlist request (redirected by the extension)
-    S->>T: fetch playlist with a Turbo account
-    T-->>S: playlist without ads
-    S-->>P: playlist
+    S->>T: fetch playlist
+    T-->>S: playlist (with an ad, during a break)
+    S->>T: during a break: fetch the live 360p picture-by-picture playlist
+    T-->>S: playlist without the ad
+    S-->>P: playlist with the break replaced
     P->>T: download video segments directly
 ```
 
 - The extension only redirects one request, the stream playlist from `usher.ttvnw.net`. It does not touch the page.
-- If the server is down or its account stops looking ad-free, the extension steps aside and Twitch plays as usual, with ads, instead of breaking.
+- If the server is down, the extension steps aside and Twitch plays as usual, with ads, instead of breaking.
 - The extension's static rules also block a few ad and tracker domains.
 
 ## Quick start
 
 1. **Install the extension** from the [Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/).
 2. **Reload your Twitch tabs.** The extension uses the server at `https://adblock.muleyo.dev` by default, so there is nothing to set up.
-3. Check the popup. The status card says Active when the server answers and serves ad-free playlists.
+3. Check the popup. The status card says Active when the server answers.
 
 Want your own server instead? See [Run the server](#run-the-server) and enter its address in the popup under Server.
 
@@ -85,7 +87,7 @@ Turn other Twitch ad blockers off while you use this one, they get in each other
 
 ## Run the server
 
-The server needs a Twitch account with Turbo. Its `auth-token` cookie goes into `TWITCH_AUTH_TOKEN`. Using one account for several people may go against Twitch's terms. That is your decision and your account.
+The server needs no Twitch account, and no Turbo. A login is optional: the `auth-token` cookie of an account goes into `TWITCH_AUTH_TOKEN` and the server fetches as that account, and if Twitch ever refuses it the server carries on logged out. A login does not make ads go away: Twitch flagged the Turbo subscription of the account this project used, because it served many people. Using one account for several people may go against Twitch's terms. That is your decision and your account.
 
 ### Docker
 
@@ -100,7 +102,7 @@ Fill in `.env`, then pick one:
 | `named` | `docker compose --profile named up -d --build` | Stable. Create a named Cloudflare tunnel, point its public hostname at `http://server:8787`, and put the tunnel token in `TUNNEL_TOKEN` and the public address in `PUBLIC_URL`. Needs a domain on Cloudflare. |
 | `quick` | `docker compose --profile quick up --build` | Random `trycloudflare.com` address that changes on every restart, limited to 200 in-flight requests, no uptime guarantee. For testing only. |
 
-The server container publishes no port, only the tunnel reaches it. It runs as an unprivileged user with a read-only filesystem and no extra capabilities. The server and the `named` tunnel use `logging: none`, so `docker compose logs` is empty. To see why the server refuses to start (a bad token or setting), run `docker compose run --rm server`, which prints the startup message in your terminal. The `quick` tunnel keeps its logs because the address is printed there; it is for testing only.
+The server container publishes no port, only the tunnel reaches it. It runs as an unprivileged user with a read-only filesystem and no extra capabilities. The server and the `named` tunnel use `logging: none`, so `docker compose logs` is empty. To see why the server refuses to start (a bad setting), run `docker compose run --rm server`, which prints the startup message in your terminal. The `quick` tunnel keeps its logs because the address is printed there; it is for testing only.
 
 ### Without Docker
 
@@ -108,7 +110,7 @@ The server container publishes no port, only the tunnel reaches it. It runs as a
 TWITCH_AUTH_TOKEN=... node server/server.mjs
 ```
 
-Node 18 or newer, no dependencies. It listens on `127.0.0.1:8787`. Twitch's player only accepts https playlist addresses, so playback needs an https address in front of it, for example `cloudflared tunnel --url http://127.0.0.1:8787`, and that address goes into the extension's Server field. Plain `http://127.0.0.1` is only good for checking `/health`. Without a token the server fetches as a logged-out viewer and ads will appear.
+Node 18 or newer, no dependencies. It listens on `127.0.0.1:8787`. Twitch's player only accepts https playlist addresses, so playback needs an https address in front of it, for example `cloudflared tunnel --url http://127.0.0.1:8787`, and that address goes into the extension's Server field. Plain `http://127.0.0.1` is only good for checking `/health`. Without a token the server fetches as a logged-out viewer.
 
 ### Settings
 
@@ -116,7 +118,7 @@ All optional. A value that is not a positive number stops the server at startup.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `TWITCH_AUTH_TOKEN` | none | `auth-token` cookie of the Turbo account |
+| `TWITCH_AUTH_TOKEN` | none | `auth-token` cookie of an account to fetch as. Optional, and dropped for good if Twitch refuses it |
 | `PUBLIC_URL` | from request | Base address written into playlists, for example `https://example.com` |
 | `TRUST_PROXY` | `false` | Take the client IP from `CF-Connecting-IP`. Only set it when the server is reachable solely through the tunnel (the compose file does) |
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | Listen address (the image sets `HOST=0.0.0.0`) |
@@ -129,10 +131,10 @@ All optional. A value that is not a positive number stops the server at startup.
 | `LIVENESS_INTERVAL_SEC` | `60` | A cached stream nobody has fetched for this long is probed |
 | `LIVENESS_BATCH` | `100` | Most streams probed per sweep |
 | `NEGATIVE_TTL_SEC` | `5` | How long an offline channel is remembered |
-| `ACCOUNT_CHECK_SEC` | `600` | How often the server asks Twitch whether the account has Turbo |
-| `REQUIRE_TURBO` | `true` | `false` keeps `/health` green even if Twitch says the account has no Turbo |
-| `DIRECT_MEDIA` | `false` | `true`: the master lists Twitch's own media playlist URLs, so viewers poll Twitch directly and the server only serves masters. Experimental. Playlist URLs expire with Twitch's 20 minute token, so the player has to fetch a new master by itself, and Twitch sees the viewers' own addresses polling one session. Needs no change in the extension |
-| `BLOCK_ADS` | `false` | `true`: while the account's playlist carries an ad, the server serves the live stream's picture-by-picture playlist (360p, no ads) for the length of the break instead, and counts the ads that way. The extension shows "Blocking ads..." on the player meanwhile. Experimental. Cannot be combined with `DIRECT_MEDIA` |
+| `DIRECT_MEDIA` | `false` | `true`: the master lists Twitch's own media playlist URLs, so viewers poll Twitch directly and the server only serves masters. Experimental. Playlist URLs expire with Twitch's 20 minute token, so the player has to fetch a new master by itself, and Twitch sees the viewers' own addresses polling one session. Needs no change in the extension. Needs `BLOCK_ADS=false`, so there is no ad swap |
+| `REQUIRE_TURBO` | `false` | `true`: the server asks Twitch every `ACCOUNT_CHECK_SEC` whether the account has Turbo, and `/health` returns 503 when it doesn't, so the extension steps aside instead of serving ads. For hosts who rely on a Turbo account. Needs `TWITCH_AUTH_TOKEN`, and the server refuses to start if Twitch rejects the token |
+| `ACCOUNT_CHECK_SEC` | `600` | With `REQUIRE_TURBO`: how often the server asks Twitch whether the account has Turbo |
+| `BLOCK_ADS` | `true` | While a playlist carries an ad, the server serves the live stream's picture-by-picture playlist (360p, no ads) for the length of the break instead, and counts the ads that way. The extension shows "Blocking ads..." on the player meanwhile. `false` turns the swap off and serves Twitch's playlists as they come. Cannot be combined with `DIRECT_MEDIA` |
 | `CLIENT_MISS_PER_SEC` | `6` | Requests per second one client may make that cost a request to Twitch (not served from the cache), burst is twice that |
 | `STATS` | `true` | `false` turns the ad statistics off |
 | `STATS_MAX_CHANNELS` | `200` | Channels whose ads are counted at once |
@@ -143,9 +145,9 @@ All optional. A value that is not a positive number stops the server at startup.
 
 - **Caching.** One session per live channel, playlists cached for about 1.5 seconds, so many viewers cost Twitch one request.
 - **Liveness.** Cached streams that nobody is fetching are probed. A stream that has ended (404/410, `#EXT-X-ENDLIST`, expired session) or fails three probes in a row is dropped, and the next request for that streamer caches it again.
-- **Health.** `GET /health` returns 503 when Twitch says the account has no Turbo (it asks every `ACCOUNT_CHECK_SEC`, default 10 minutes). While a Twitch page is open the extension checks it every 30 seconds, and not at all otherwise.
-- **Ad swap (`BLOCK_ADS`).** When the account's playlist shows an ad (a break, or a preroll when a stream starts), the server answers with the matching stretch of the same broadcast from its picture-by-picture session instead: 360p, no ads. The two are lined up by their program date times, and the server numbers what it serves itself so the player sees one continuous stream when the picture changes and when it changes back. What it can't do: players that pick an HEVC or AV1 variant keep Twitch's playlist, and so do audio-only players, because only H.264 can take the 360p stream in its place; the picture is 360p for the whole break; and the streamer is not paid for those ads. It relies on how Twitch serves picture-by-picture, which can change at any time.
-- **Statistics.** Without `BLOCK_ADS` the account's playlists carry no ads that could be counted, so the numbers come from a logged-out reference session. With `BLOCK_ADS` the ads the swap covered are counted instead (each once), and no reference session is polled. The reference session works like this: for every channel somebody watches, the server polls one logged-out playlist (lowest quality, playlist only, no video) and counts the ads in it, which are the ads a regular viewer would have gotten. `GET /ads/<channel>` returns `{ "n": ads, "s": seconds, "age": ms }`. Counters are per channel, live in memory and are dropped 90 seconds after the last viewer. The first session of a channel also sees its preroll, later viewers' prerolls are not counted, so the numbers are an estimate. Twitch sees one extra logged-out viewer per watched channel. The answer is public, so anyone can poll it and tell that somebody on this server watches a channel.
+- **Health.** `GET /health` returns `ok` while the server runs, or 503 when `REQUIRE_TURBO` is on and Twitch says the account has no Turbo. While a Twitch page is open the extension checks it every 30 seconds, and not at all otherwise.
+- **Ad swap (`BLOCK_ADS`, on by default).** When a playlist shows an ad (a break, or a preroll when a stream starts), the server answers with the matching stretch of the same broadcast from its picture-by-picture session instead: 360p, no ads. The two are lined up by their program date times, and the server numbers what it serves itself so the player sees one continuous stream when the picture changes and when it changes back. What it can't do: players that pick an HEVC or AV1 variant keep Twitch's playlist, and so do audio-only players, because only H.264 can take the 360p stream in its place; the picture is 360p for the whole break; and the streamer is not paid for those ads. It relies on how Twitch serves picture-by-picture, which can change at any time.
+- **Statistics.** By default the ads the swap covered are counted (each once). With `BLOCK_ADS=false` the numbers come from a logged-out reference session instead, which works like this: for every channel somebody watches, the server polls one logged-out playlist (lowest quality, playlist only, no video) and counts the ads in it, which are the ads a regular viewer would have gotten. `GET /ads/<channel>` returns `{ "n": ads, "s": seconds, "age": ms }`. Counters are per channel, live in memory and are dropped 90 seconds after the last viewer. The first session of a channel also sees its preroll, later viewers' prerolls are not counted, so the numbers are an estimate. Twitch sees one extra logged-out viewer per watched channel. The answer is public, so anyone can poll it and tell that somebody on this server watches a channel.
 - **Limits.** Per-client rate and channel limits, separate global caps for new streams and playlist refreshes, and an 8 second timeout on every request to Twitch.
 - **Only Twitch.** The server only contacts `*.ttvnw.net` and `*.twitch.tv`, whatever a playlist says, and removes the requester's IP address that Twitch puts into playlists.
 
@@ -157,9 +159,9 @@ Run the tests with `node --test --test-force-exit server/*.test.mjs` (Node 22 or
 - The extension counts ads locally: while you watch a channel it asks its server for `/ads/<channel>` (the channel name it already sends) and keeps the totals in your browser's extension storage. The totals are never sent anywhere, and the popup can reset them.
 - **Support streamers** (off by default) opens a small muted second Twitch player in a corner of the page. It runs in your own Twitch session, so Twitch serves and counts the ads exactly as it would for any viewer, and your main player stays ad-free. While it is on, that player's requests are neither redirected nor blocked, so Twitch's ad and tracking requests from it go through. It also plays the stream a second time (at the lowest quality), so it uses some bandwidth and the streamer sees one extra viewer. Whether a small muted player counts as a valid ad view is up to Twitch and the advertisers.
 - The server writes no logs. In the Docker setup, Docker stores none either (`logging: none`). Client addresses (for rate limiting) and the list of cached streams live in memory only and are discarded when idle, within minutes. Cloudflare, which carries the traffic through the tunnel, can still see requests and addresses on its side.
-- Anyone who knows the server address can use the account's playlists. There is no login on the server, and since this repository is public, an address built into the extension is public too. Put Cloudflare rate-limiting or WAF rules in front, and watch the account.
+- Anyone who knows the server address can use it, and the account if you set one. There is no login on the server, and since this repository is public, an address built into the extension is public too. Put Cloudflare rate-limiting or WAF rules in front, and watch the account.
 - CORS is open (`*`). The extension redirects the player's request, and the browser then sends `Origin: null`, so an origin allow-list would break playback.
-- The Turbo token lives only in the server's environment. It is sent to `gql.twitch.tv` and nowhere else.
+- The account token, if you set one, lives only in the server's environment. It is sent to `gql.twitch.tv` and nowhere else.
 
 ## Troubleshooting
 
@@ -167,10 +169,10 @@ Run the tests with `node --test --test-force-exit server/*.test.mjs` (Node 22 or
 | --- | --- |
 | The popup says "Server unreachable" | The server is not running or the address is wrong. Open `<address>/health`, it should say `ok`. |
 | Twitch still plays its own ads in Firefox | In `about:addons`, open Twitch Adblock, then Permissions, and allow access to `usher.ttvnw.net` and the `twitch.tv` sites. Also check that the add-on may run in private windows if you use one, then reload the Twitch tab. In the developer tools Network tab, filtering for `muleyo` should show `master/<channel>.m3u8` and `media/<channel>/…` requests. |
-| "Server needs attention" | `/health` returned 503: Twitch says the account has no Turbo (for example the subscription ended). The server logs nothing at runtime, so check the account in a browser, and restart the server after changing the token. |
+| "Server needs attention" | `/health` did not return `ok`. With `REQUIRE_TURBO=true` that means Twitch says the account has no Turbo (for example the subscription ended). The server logs nothing at runtime, so open `<address>/health` to check, and restart it after changing the token. |
 | The video never loads and the console mentions "local network access" | Chromium blocks twitch.tv from reaching `127.0.0.1`. Use an https address, for example a tunnel. |
 | The video stops after one playlist with `http://127.0.0.1` | Twitch's player only accepts https playlist addresses. Use an https address. |
-| Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream. The last kind is not covered. The server's Twitch account can also be the cause: Twitch only skips ads for accounts whose playback token says `turbo: true`. An account that has Turbo on record (`hasTurbo: true`) but gets `turbo: false` can still be shown midrolls, even though prerolls look skipped. Server operators can check the token in the browser console while logged in as that account, and `/health` does not catch this case. |
+| Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream (not covered). The ad swap also leaves two cases alone: players that pick an HEVC or AV1 variant (for example 1440p) and audio-only players keep Twitch's playlist, ad included. During a break the picture is 360p. |
 | Nothing happens after changing the address | Reload your Twitch tabs. |
 
 ## Development
@@ -188,7 +190,7 @@ Releases are built by a GitHub Actions workflow when a version tag such as `v6.0
 
 ## Support the project
 
-Running the server costs money, and a Turbo account is a subscription. If the extension is useful to you, you can chip in:
+Running the server costs money. If the extension is useful to you, you can chip in:
 
 [**Donate**](https://pay.muleyo.dev/?donation=true)
 

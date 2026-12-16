@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Twitch Adblock: Twitch without ad breaks</title>
-<meta name="description" content="A browser extension that plays Twitch streams without ad breaks. No black screens, no quality drop. Open source, for Chrome and Firefox.">
+<meta name="description" content="A browser extension that plays Twitch streams without ad breaks. No black screens. Open source, for Chrome and Firefox.">
 <meta name="theme-color" content="#0b1020">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="canonical" href="https://muleyo.github.io/VideoAdBlockForTwitch/">
@@ -189,7 +189,7 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <img class="logo" src="logo.svg" alt="Twitch Adblock logo" width="88" height="88">
         <h1>Twitch, <span class="grad">without the ad breaks.</span></h1>
-        <p class="lead">Install, reload Twitch, watch. No commercial break screens, no black screens, no quality drop. Free and open source.</p>
+        <p class="lead">Install, reload Twitch, watch. No commercial break screens, no black screens. Free and open source.</p>
         <div class="cta">
             <a class="btn primary" href="https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/></svg>
@@ -209,7 +209,7 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <p class="eyebrow">Why it works</p>
         <h2>Ads never reach your player.</h2>
-        <p class="section-lead">Most blockers fight the ad after Twitch starts it. Twitch Adblock gets the stream playlist without ads in it in the first place.</p>
+        <p class="section-lead">Most blockers fight the ad after Twitch starts it. Twitch Adblock swaps the break for the same stream's ad-free feed before your player ever sees the ad.</p>
         <div class="grid">
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg></div>
@@ -218,8 +218,8 @@ footer a:hover { color: var(--text); }
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
-                <h3>Full quality</h3>
-                <p>Source quality, not a 360p fallback. Up to 1440p where the channel offers it and your browser can decode it.</p>
+                <h3>Full quality between breaks</h3>
+                <p>Source quality, up to 1440p where the channel offers it and your browser can decode it. During an ad break the picture is 360p, then it goes back. Players that pick HEVC or AV1 keep Twitch's ad.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg></div>
@@ -260,12 +260,12 @@ footer a:hover { color: var(--text); }
         <p class="eyebrow">How it works</p>
         <h2>One redirect. That's all.</h2>
         <p class="section-lead">The extension redirects a single request, the stream playlist. It doesn't touch the page or block anything inside it.</p>
-        <div class="flow" role="img" aria-label="Twitch player, to the playlist server, to Twitch, playlist without ads back to the player">
+        <div class="flow" role="img" aria-label="Twitch player, to the playlist server, to Twitch, and back with the ad break replaced">
             <div class="node"><b>Twitch player</b>asks for the playlist</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
-            <div class="node"><b>Playlist server</b>fetches it with a Turbo account</div>
+            <div class="node"><b>Playlist server</b>swaps ad breaks for the live feed</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
-            <div class="node"><b>Twitch</b>returns a playlist without ads</div>
+            <div class="node"><b>Twitch</b>returns the playlist and the live feed</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
             <div class="node"><b>Your player</b>loads the video from Twitch</div>
         </div>
@@ -310,7 +310,7 @@ footer a:hover { color: var(--text); }
 
         <details>
             <summary>Is it free?</summary>
-            <div><p>Yes. Running the server costs money, because it needs a Twitch Turbo subscription, so donations are welcome but never required.</p></div>
+            <div><p>Yes. Running the server costs money, so donations are welcome but never required.</p></div>
         </details>
         <details>
             <summary>What does the extension send to the server?</summary>
@@ -318,18 +318,18 @@ footer a:hover { color: var(--text); }
         </details>
         <details>
             <summary>Can I run my own server?</summary>
-            <div><p>Yes. The server is a small Node app with no dependencies, and a Docker setup with a Cloudflare Tunnel is included. It needs a Twitch account with Turbo. Enter its address in the popup under Server. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#run-the-server">setup guide</a> is in the README.</p></div>
+            <div><p>Yes. The server is a small Node app with no dependencies, and a Docker setup with a Cloudflare Tunnel is included. A Twitch login is optional. Enter its address in the popup under Server. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#run-the-server">setup guide</a> is in the README.</p></div>
         </details>
         <details>
             <summary>Is this allowed by Twitch?</summary>
-            <div><p>Probably not, in the strict sense. Using one Turbo account for several people may go against Twitch's terms of service. If you run your own server, that is your decision and your account.</p></div>
+            <div><p>Probably not, in the strict sense. The server works around Twitch's ads, and using one account for several people may go against Twitch's terms of service. If you run your own server, that is your decision and your account.</p></div>
         </details>
         <details>
             <summary>It doesn't seem to work, what now?</summary>
         </details>
         <details>
             <summary>Why not block the ads in the page like other blockers?</summary>
-            <div><p>Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. A playlist fetched with a Turbo account has no ads in it, so there is nothing to swap.</p></div>
+            <div><p>Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. Twitch Adblock instead swaps the break for the same broadcast's picture-by-picture feed, which stays clean, so the picture carries on (at 360p) during the break.</p></div>
         </details>
     </div>
 </section>
@@ -339,7 +339,7 @@ footer a:hover { color: var(--text); }
         <div class="box">
             <p class="eyebrow">Support the project</p>
             <h2>Keep the server running.</h2>
-            <p>Running the server costs money, and a Turbo account is a subscription. If the extension is useful to you, you can chip in.</p>
+            <p>Running the server costs money. If the extension is useful to you, you can chip in.</p>
             <div class="cta">
                 <a class="btn primary" href="https://pay.muleyo.dev/?donation=true">Support this extension &#10084;&#65039;</a>
                 <a class="btn" href="https://discord.gg/cmH7WYUxkq">Join the Discord</a>
