@@ -95,9 +95,12 @@ const takeMaster = bucket(UPSTREAM_MASTER_RATE);
 const takeMedia = bucket(UPSTREAM_MEDIA_RATE);
 const takeStats = bucket(T.statsPerSec);
 const upstream = (url, init = {}, kind = 'master') => {
-    if (!isTwitchUrl(url)) throw httpError(502, 'refusing non-Twitch URL');
+    // the last line of defence for every request to Twitch: parsed once, checked here, and the parsed form is what gets fetched
+    let target;
+    try { target = new URL(url); } catch { throw httpError(502, 'refusing non-Twitch URL'); }
+    if (target.protocol !== 'https:' || !(target.hostname.endsWith('.ttvnw.net') || target.hostname.endsWith('.twitch.tv'))) throw httpError(502, 'refusing non-Twitch URL');
     if (!(kind === 'media' ? takeMedia() : kind === 'stats' ? takeStats() : takeMaster())) throw httpError(503, 'busy');
-    return fetch(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) });
+    return fetch(target.href, { ...init, redirect: 'error', signal: AbortSignal.timeout(UPSTREAM_TIMEOUT) });
 };
 
 // Twitch puts the requester's IP into playlists (e.g. a USER-IP session-data line); never pass that on to clients.
