@@ -20,6 +20,7 @@ globalThis.fetch = async (url) => {
 };
 
 process.env.PORT = '18789';
+process.env.BLOCK_ADS = 'false';
 process.env.CLIENT_MISS_PER_SEC = '1'; // burst of 2
 process.env.STATS = 'false';
 await import('./server.mjs');

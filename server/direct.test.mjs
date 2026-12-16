@@ -16,6 +16,7 @@ globalThis.fetch = async (url) => {
 };
 
 process.env.PORT = '18790';
+process.env.BLOCK_ADS = 'false';
 process.env.DIRECT_MEDIA = 'true';
 process.env.STATS = 'false';
 await import('./server.mjs');

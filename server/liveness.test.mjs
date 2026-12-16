@@ -34,6 +34,7 @@ globalThis.fetch = async (url) => {
 };
 
 process.env.PORT = '18787';
+process.env.BLOCK_ADS = 'false'; // these tests are about the logged-out reference counting
 process.env.LIVENESS_INTERVAL_SEC = '2';
 process.env.NEGATIVE_TTL_SEC = '1';
 process.env.STATS_POLL_SEC = '1';
