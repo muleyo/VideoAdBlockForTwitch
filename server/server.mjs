@@ -3,34 +3,15 @@
 //
 //   TWITCH_AUTH_TOKEN=<auth-token cookie> node server/server.mjs
 //
-// Env (all optional; invalid numbers abort startup):
-//   TWITCH_AUTH_TOKEN        auth-token cookie of a Twitch account to fetch as. Optional: without it, or once Twitch refuses it, the server fetches logged out.
-//   REQUIRE_TURBO            "true": ask Twitch whether the account has Turbo and let /health return 503 when it doesn't, so the extension steps
-//                            aside (for hosts that rely on a Turbo account instead of the ad swap; needs TWITCH_AUTH_TOKEN). Default false
-//   ACCOUNT_CHECK_SEC        with REQUIRE_TURBO: how often the account is asked, default 600
-//   PORT / HOST              listen address, default 8787 / 127.0.0.1 (the Docker image sets HOST=0.0.0.0)
-//   PUBLIC_URL               base URL written into playlists, default derived from the request
-//   TRUST_PROXY              "true" only when the server is reachable solely through cloudflared: client IP comes from CF-Connecting-IP
-//   SUPPORTED_CODECS         default h264
-//   RATE_PER_SEC             requests per second per client IP (IPv6 counted per /64), burst is 2x, default 20
-//   CHANNELS_PER_IP          distinct channels one client IP may touch per minute, default 20
-//   MAX_CHANNELS             channels kept in memory (least recently used is evicted), default 1000
-//   UPSTREAM_MASTER_PER_SEC  token/usher requests to Twitch per second, all clients together, default 20
-//   UPSTREAM_MEDIA_PER_SEC   media playlist requests to Twitch per second, all clients together, default 150
-//   LIVENESS_INTERVAL_SEC    a cached stream nobody has fetched for this long gets probed; dead ones are dropped, default 60
-//   LIVENESS_BATCH           most streams probed per sweep, default 100
-//   NEGATIVE_TTL_SEC         how long an offline/unknown channel is remembered before Twitch is asked again, default 5
-//   DIRECT_MEDIA             "true": the master lists Twitch's own media playlist URLs, so viewers poll Twitch directly and the server only
-//                            serves masters (no per-viewer load, no playlist budget). Playlist URLs die with the 20 minute token, so masters
-//                            are refreshed every 8 minutes and the player has to fetch a new one before its URLs expire. Default false
-//   BLOCK_ADS                "false" turns the ad swap off. By default, when a playlist carries an ad, the live stream's picture-by-picture playlist
-//                            (360p, no ads) is served for the length of the break instead, and the ads are counted that way. Needs proxied
-//                            playlists, so DIRECT_MEDIA needs BLOCK_ADS=false. Default true
-//   CLIENT_MISS_PER_SEC      requests per second one client may make that cost a request to Twitch (cache misses), burst is 2x, default 6
-//   STATS                    "false" turns the ad statistics off (see /ads/<channel>), default on
-//   STATS_MAX_CHANNELS       channels whose ads are counted at once, default 200
-//   STATS_POLL_SEC           how often a watched channel's logged-out reference playlist is polled for ads, default 6
-//   STATS_PER_SEC            requests per second to Twitch all statistics together; separate budget, playback never waits for it, default 20
+// Env (all optional):
+//   TWITCH_AUTH_TOKEN  auth-token cookie of a Twitch account to fetch as. Without it, or once Twitch refuses it, the server fetches logged out
+//   PUBLIC_URL         base URL written into playlists, default derived from the request
+//   TRUST_PROXY        "true" only when the server is reachable solely through cloudflared: client IP comes from CF-Connecting-IP
+//   PORT / HOST        listen address, default 8787 / 127.0.0.1 (the Docker image sets HOST=0.0.0.0)
+//   BLOCK_ADS          "false" turns the ad swap off. By default, when a playlist carries an ad, the live stream's picture-by-picture
+//                      playlist (360p, no ads) is served for the length of the break instead, and the ads are counted that way
+//   REQUIRE_TURBO      "true": ask Twitch every 10 minutes whether the account has Turbo and let /health return 503 when it doesn't, so the
+//                      extension steps aside (for hosts that rely on a Turbo account instead of the ad swap; needs TWITCH_AUTH_TOKEN)
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { parseMedia, hasAd, blockAds } from './adswap.mjs';
@@ -48,31 +29,33 @@ const PORT = num('PORT', 8787);
 const HOST = process.env.HOST || '127.0.0.1';
 const AUTH = (process.env.TWITCH_AUTH_TOKEN || '').trim();
 if (AUTH && !/^[A-Za-z0-9_-]{10,200}$/.test(AUTH)) fail('TWITCH_AUTH_TOKEN has an unexpected format (expected the plain auth-token cookie value)');
-const CODECS = process.env.SUPPORTED_CODECS || 'h264';
-if (!/^[a-z0-9,]+$/.test(CODECS)) fail('SUPPORTED_CODECS must be a comma separated list like h264,av1');
 const TRUST_PROXY = process.env.TRUST_PROXY === 'true';
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 if (PUBLIC_URL && !/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(PUBLIC_URL)) fail('PUBLIC_URL must look like https://example.com');
-const RATE = num('RATE_PER_SEC', 20);
-const CHANNELS_PER_IP = num('CHANNELS_PER_IP', 20);
-const MAX_CHANNELS = num('MAX_CHANNELS', 1000);
-const UPSTREAM_MASTER_RATE = num('UPSTREAM_MASTER_PER_SEC', 20);
-const UPSTREAM_MEDIA_RATE = num('UPSTREAM_MEDIA_PER_SEC', 150);
-const LIVENESS_INTERVAL = num('LIVENESS_INTERVAL_SEC', 60) * 1000;
-const LIVENESS_BATCH = num('LIVENESS_BATCH', 100);
-const NEGATIVE_TTL = num('NEGATIVE_TTL_SEC', 5) * 1000;
 const REQUIRE_TURBO = process.env.REQUIRE_TURBO === 'true';
-if (REQUIRE_TURBO && !process.env.TWITCH_AUTH_TOKEN) fail('REQUIRE_TURBO needs TWITCH_AUTH_TOKEN');
-const ACCOUNT_CHECK_MS = num('ACCOUNT_CHECK_SEC', 600) * 1000;
-const DIRECT_MEDIA = process.env.DIRECT_MEDIA === 'true';
+if (REQUIRE_TURBO && !AUTH) fail('REQUIRE_TURBO needs TWITCH_AUTH_TOKEN');
 const BLOCK_ADS = process.env.BLOCK_ADS !== 'false';
-if (BLOCK_ADS && DIRECT_MEDIA) fail('the ad swap needs the server to serve the playlists: DIRECT_MEDIA needs BLOCK_ADS=false');
-const STATS = process.env.STATS !== 'false';
-// counters (and the "blocking" flag) exist when ads are counted from a logged-out reference session (STATS) or from the swap (BLOCK_ADS)
-const TRACK = STATS || BLOCK_ADS;
-const STATS_POLL = num('STATS_POLL_SEC', 6) * 1000;
-const STATS_MAX = num('STATS_MAX_CHANNELS', 200);
-const CLIENT_MISS_RATE = num('CLIENT_MISS_PER_SEC', 6);
+
+// Everything else is fixed. The tests shorten some of these through globalThis.ADBLOCK_TUNING (the same names, in the units below).
+const T = {
+    ratePerSec: 20, channelsPerIp: 20, maxChannels: 1000, masterPerSec: 20, mediaPerSec: 150, clientMissPerSec: 6,
+    livenessSec: 60, livenessBatch: 100, negativeSec: 5, accountCheckSec: 600,
+    statsPollSec: 6, statsMax: 200, statsPerSec: 20,
+    ...globalThis.ADBLOCK_TUNING,
+};
+const CODECS = 'h264';
+const RATE = T.ratePerSec;
+const CHANNELS_PER_IP = T.channelsPerIp;
+const MAX_CHANNELS = T.maxChannels;
+const UPSTREAM_MASTER_RATE = T.masterPerSec;
+const UPSTREAM_MEDIA_RATE = T.mediaPerSec;
+const LIVENESS_INTERVAL = T.livenessSec * 1000;
+const LIVENESS_BATCH = T.livenessBatch;
+const NEGATIVE_TTL = T.negativeSec * 1000;
+const ACCOUNT_CHECK_MS = T.accountCheckSec * 1000;
+const STATS_POLL = T.statsPollSec * 1000;
+const STATS_MAX = T.statsMax;
+const CLIENT_MISS_RATE = T.clientMissPerSec;
 const MASTER_MAX_AGE = 15 * 60 * 1000;
 const MEDIA_MAX_AGE = 1500;
 const IDLE_MS = 10 * 60 * 1000;
@@ -110,7 +93,7 @@ const isTwitchUrl = (u) => {
 // requests (what unknown channel names cost) have their own budget so they can't starve media playlist refreshes.
 const takeMaster = bucket(UPSTREAM_MASTER_RATE);
 const takeMedia = bucket(UPSTREAM_MEDIA_RATE);
-const takeStats = bucket(num('STATS_PER_SEC', 20));
+const takeStats = bucket(T.statsPerSec);
 const upstream = (url, init = {}, kind = 'master') => {
     if (!isTwitchUrl(url)) throw httpError(502, 'refusing non-Twitch URL');
     if (!(kind === 'media' ? takeMedia() : kind === 'stats' ? takeStats() : takeMaster())) throw httpError(503, 'busy');
@@ -175,11 +158,10 @@ async function fetchMaster(channel, codecs) {
         if (json?.errors || json?.error) throw httpError(502, 'access token refused');
         throw httpError(404, 'unknown channel');
     }
-    // proxied playlists outlive the token (the server renews them); direct ones don't, so a master must still have some life left when it is handed out
-    let expiresAt = Date.now() + (DIRECT_MEDIA ? 8 * 60_000 : MASTER_MAX_AGE);
+    let expiresAt = Date.now() + MASTER_MAX_AGE;
     try {
         const exp = JSON.parse(spat.value).expires * 1000;
-        if (exp) expiresAt = Math.min(expiresAt, exp - (DIRECT_MEDIA ? 5 * 60_000 : 60_000));
+        if (exp) expiresAt = Math.min(expiresAt, exp - 60_000);
     } catch {}
 
     const usher = new URL(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8`);
@@ -399,7 +381,6 @@ function countBlocked(channel, ads) {
     }
 }
 function touchRef(channel) {
-    if (!TRACK) return null;
     let r = refs.get(channel);
     if (!r) {
         // full: idle ones leave by themselves within REF_IDLE; until then new channels just aren't counted
@@ -457,7 +438,7 @@ async function pollRef(channel, r) {
     }
 }
 // with BLOCK_ADS the swap is what counts the ads, no logged-out reference session is needed
-if (STATS && !BLOCK_ADS) {
+if (!BLOCK_ADS) {
     setInterval(() => {
         const now = Date.now();
         for (const [channel, r] of refs) {
@@ -538,10 +519,6 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
             if (!allowChannel(client, streamKey(channel, codecs))) return send(429, 'too many channels');
             const master = await getMaster(channel, codecs, { client });
             touchRef(channel);
-            if (DIRECT_MEDIA) {
-                // already checked to be https Twitch URLs when the master was built
-                return send(200, master.template.replace(/\u0000(\d+)\u0000/g, (_, i) => master.urls[Number(i)]), 'application/vnd.apple.mpegurl');
-            }
             const host = String(req.headers.host || '');
             if (!PUBLIC_URL && !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) throw httpError(400, 'bad host');
             const proto = req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
@@ -561,12 +538,12 @@ const server = http.createServer({ connectionsCheckingInterval: 2000 }, async (r
         }
         // { n: ads seen, s: ad seconds, age: ms since counting started for this channel }
         m = path.match(/^\/ads\/([a-z0-9_]{1,25})$/i);
-        if (m && TRACK) {
+        if (m) {
             const channel = m[1].toLowerCase();
             if (!allowChannel(client, channel)) return send(429, 'too many channels');
             const r = refs.get(channel);
             if (!r) return send(200, JSON.stringify({ n: 0, s: 0, age: 0, blocking: false }), 'application/json');
-            r.lastUsed = Date.now(); // with DIRECT_MEDIA the extension's polling is the only sign that someone is still watching
+            r.lastUsed = Date.now(); // the extension's polling counts as a sign that someone is still watching
             const blocking = !!r.lastSwap && Date.now() - r.lastSwap < 6000;
             return send(200, JSON.stringify({ n: r.n, s: Math.round(r.s), age: Date.now() - r.startedAt, blocking }), 'application/json');
         }
