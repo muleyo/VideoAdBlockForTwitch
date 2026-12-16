@@ -35,9 +35,7 @@ globalThis.fetch = async (url) => {
 
 process.env.PORT = '18787';
 process.env.BLOCK_ADS = 'false'; // these tests are about the logged-out reference counting
-process.env.LIVENESS_INTERVAL_SEC = '2';
-process.env.NEGATIVE_TTL_SEC = '1';
-process.env.STATS_POLL_SEC = '1';
+globalThis.ADBLOCK_TUNING = { livenessSec: 2, negativeSec: 1, statsPollSec: 1 };
 await import('./server.mjs');
 await new Promise((r) => setTimeout(r, 300));
 

@@ -43,7 +43,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 process.env.PORT = '18791';
 process.env.BLOCK_ADS = 'true';
-process.env.CLIENT_MISS_PER_SEC = '1000';
+globalThis.ADBLOCK_TUNING = { clientMissPerSec: 1000 };
 await import('./server.mjs');
 await new Promise((r) => setTimeout(r, 300));
 
