@@ -5,7 +5,7 @@ import http from 'node:http';
 
 const T0 = Date.parse('2026-12-15T22:21:00.000Z');
 const iso = (ms) => new Date(ms).toISOString();
-const state = { ad: true, pbpTokens: 0 };
+const state = { ad: true, marker: true, pbpTokens: 0 };
 
 function media(seq, segs, tag, titleOf = () => 'live') {
     const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${seq}`, `#EXT-X-DATERANGE:ID="playlist-session-1",CLASS="twitch-session",START-DATE="${iso(T0)}",END-ON-NEXT=YES`];
@@ -13,7 +13,7 @@ function media(seq, segs, tag, titleOf = () => 'live') {
     segs.forEach((off, i) => {
         const title = titleOf(i);
         const ad = title !== 'live';
-        if (ad && !prevAd) lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-${off}",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + off)}",DURATION=20.321`, '#EXT-X-DISCONTINUITY');
+        if (ad && !prevAd && state.marker) lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-${off}",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + off)}",DURATION=20.321`, '#EXT-X-DISCONTINUITY');
         if (!ad && prevAd) lines.push('#EXT-X-DISCONTINUITY');
         prevAd = ad;
         lines.push(`#EXT-X-PROGRAM-DATE-TIME:${iso(T0 + off)}`, `#EXTINF:2.000,${title}`, `https://seg.test.hls.ttvnw.net/${tag}/${off}.ts`);
@@ -89,4 +89,19 @@ test('the same ad is counted once however often it is polled, and the 360p strea
     assert.equal(state.pbpTokens, tokens, 'nothing asked for once the break is over');
     const nums = after.body.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/)[1];
     assert.ok(Number(nums) >= 100, 'still numbered');
+});
+
+test('a break Twitch did not mark (a preroll) is swapped, shown as blocking, and counted once', async () => {
+    state.ad = true;
+    state.marker = false;
+    await get('/master/prechan.m3u8?codecs=av1%2Ch265%2Ch264');
+    const out = await get('/media/prechan/0.m3u8?codecs=av1,h265,h264');
+    assert.ok(!/Amazon/.test(out.body));
+    assert.match(out.body, /\/pbp\//);
+    await new Promise((r) => setTimeout(r, 1700));
+    await get('/media/prechan/0.m3u8?codecs=av1,h265,h264');
+    const stats = JSON.parse((await get('/ads/prechan')).body);
+    assert.equal(stats.blocking, true);
+    assert.equal(stats.n, 1, 'one ad however often it is polled');
+    assert.ok(stats.s > 0);
 });
