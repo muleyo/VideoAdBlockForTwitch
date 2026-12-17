@@ -177,5 +177,7 @@ export function blockAds(state, site, pbp) {
     const text = render(site, pbp, numbered);
     if (!text) return null;
     const covered = merged ? site.dateranges.filter((r) => r.cls === 'twitch-stitched-ad') : [];
-    return { text, ads: covered.map((r) => ({ id: r.id, dur: r.dur })) };
+    const adSecs = site.segments.reduce((t, s) => t + (isAdSegment(s) ? s.dur : 0), 0);
+    // swapped: the live stream is on, whether or not Twitch marked the break (a preroll often has no marker)
+    return { text, swapped: !!merged, adSecs, ads: covered.map((r) => ({ id: r.id, dur: r.dur })) };
 }
