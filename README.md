@@ -50,6 +50,7 @@ sequenceDiagram
 
 - The extension only redirects one request, the stream playlist from `usher.ttvnw.net`. It does not touch the page.
 - If the server is down, the extension steps aside and Twitch plays as usual, with ads, instead of breaking.
+- If Twitch already serves you without ads, the extension leaves the request alone. You get Twitch's own full-quality stream and the server never sees that channel. It knows this in two ways: the `show_ads` and `hide_ads` flags in the player's own playback token (Turbo), and the Twitch page showing that you are subscribed to the channel you are watching. The page check cannot tell whether the channel gives subscribers an ad-free stream. If an ad plays on such a channel, the channel goes back to the server until you restart the browser. The first time you open a channel you are subscribed to, it still goes through the server, and the next load or reload of that channel skips it.
 - The extension's static rules also block a few ad and tracker domains.
 
 ## Quick start

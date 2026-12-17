@@ -113,6 +113,30 @@ async function pollStats() {
 // often enough for the banner to follow a break; the answer is a few numbers
 setTimeout(() => { pollStats(); setInterval(pollStats, 4000); }, 2000);
 
+// --- subscribed viewers -----------------------------------------------------------------------------------------------
+
+// Subscribers of ad-free channels get no ads from Twitch, so the background keeps those channels out of the redirect.
+// The page shows a "manage" button to subscribers and a "subscribe" button to everyone else.
+const AD_UI = '[data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]';
+const subReported = new Map(); // channel -> last state sent
+let adReportedAt = 0;
+function checkSubscription() {
+    const channel = currentChannel();
+    if (!channel || !settings.enabled || !hasVideo()) return;
+    const subscribed = document.querySelector('[data-a-target="manage-sub-button"]') ? true
+        : document.querySelector('[data-a-target="subscribe-button"]') ? false : null;
+    if (subscribed !== null && subReported.get(channel) !== subscribed) {
+        subReported.set(channel, subscribed);
+        chrome.runtime.sendMessage({ type: 'sub', channel, subscribed });
+    }
+    // an ad on screen means this channel is not ad-free for the viewer after all
+    if (document.querySelector(AD_UI) && Date.now() - adReportedAt > 30_000) {
+        adReportedAt = Date.now();
+        chrome.runtime.sendMessage({ type: 'adseen', channel });
+    }
+}
+setInterval(checkSubscription, 3000);
+
 // --- supporting the streamer ------------------------------------------------------------------------------------------
 
 function mountSupport(channel) {

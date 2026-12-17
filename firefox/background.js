@@ -48,6 +48,18 @@ async function serverUp(server) {
     return up;
 }
 
+// Channels the viewer is subscribed to (the page tells us), kept so their usher request goes to Twitch untouched.
+// Subscribers of ad-free channels see no ads there, so the 360p swap would only lower their quality.
+const SKIP_ID = 2000;
+const SKIP_MAX = 100;
+const CHANNEL_RE = /^[a-z0-9_]{1,25}$/;
+async function skipList() {
+    const { skipTTV } = await chrome.storage.local.get('skipTTV');
+    return Array.isArray(skipTTV) ? skipTTV.filter((c) => typeof c === 'string' && CHANNEL_RE.test(c)) : [];
+}
+
+const AD_FREE_RE = '^https://usher\\.ttvnw\\.net/api/(?:v2/)?channel/hls/[a-zA-Z0-9_]+\\.m3u8\\?(?:[^#]*&)?token=[^&#]*(?:%22show_ads%22(?:%3A|:)false|%22hide_ads%22(?:%3A|:)true)';
+
 async function syncRule() {
     const { onOffTTV, serverUrlTTV, supportTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'supportTTV']);
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
@@ -94,7 +106,36 @@ async function syncRule() {
             },
         });
     }
-    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [RULE_ID, RULE_ID + 1, RULE_ID + 2], addRules });
+    // Viewers Twitch already serves without ads (subscribers of ad-free channels, Turbo) keep their own full-quality stream.
+    // The player's token rides in the usher URL, so its show_ads/hide_ads flags decide it; an allow rule outranks the redirects.
+    if (enabled) {
+        addRules.push({
+            id: RULE_ID + 3,
+            priority: 4,
+            action: { type: 'allow' },
+            condition: {
+                regexFilter: AD_FREE_RE,
+                isUrlFilterCaseSensitive: false,
+                initiatorDomains: ['twitch.tv'],
+                resourceTypes: ['xmlhttprequest', 'other'],
+            },
+        });
+    }
+    if (enabled) {
+        (await skipList()).forEach((channel, i) => addRules.push({
+            id: SKIP_ID + i,
+            priority: 4,
+            action: { type: 'allow' },
+            condition: {
+                regexFilter: `^https://usher\\.ttvnw\\.net/api/(?:v2/)?channel/hls/${channel}\\.m3u8(?:\\?.*)?$`,
+                isUrlFilterCaseSensitive: false,
+                initiatorDomains: ['twitch.tv'],
+                resourceTypes: ['xmlhttprequest', 'other'],
+            },
+        }));
+    }
+    const removeRuleIds = (await chrome.declarativeNetRequest.getDynamicRules()).map((r) => r.id);
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
 }
 
 // Ad statistics: the page reports ads the server saw while the user watched, the totals are kept here.
@@ -104,6 +145,10 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
     if (sender.id !== chrome.runtime.id) return;
     if (msg?.type === 'wake') {
         chrome.storage.session.set({ embedSeenTTV: Date.now() }).then(queueSync).catch(console.error);
+        return;
+    }
+    if (msg?.type === 'sub' || msg?.type === 'adseen') {
+        if (typeof msg.channel === 'string' && CHANNEL_RE.test(msg.channel)) updateSkip(msg.type, msg.channel, msg.subscribed === true);
         return;
     }
     if (msg?.type !== 'ads') return;
@@ -116,6 +161,26 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
         await chrome.storage.local.set({ statsTTV: { ads: (cur.ads || 0) + n, seconds: (cur.seconds || 0) + s, since: cur.since || Date.now() } });
     }).catch(console.error);
 });
+
+// "sub": the page shows the viewer is (not) subscribed to the channel. "adseen": an ad played anyway, so the channel
+// is not ad-free for this viewer; it stays on the server for the rest of the browser session.
+let skipChain = Promise.resolve();
+function updateSkip(kind, channel, subscribed) {
+    skipChain = skipChain.then(async () => {
+        const { noSkipTTV } = await chrome.storage.session.get('noSkipTTV');
+        const noSkip = Array.isArray(noSkipTTV) ? noSkipTTV : [];
+        const before = await skipList();
+        let list = before.filter((c) => c !== channel);
+        if (kind === 'adseen') {
+            if (!noSkip.includes(channel)) await chrome.storage.session.set({ noSkipTTV: [...noSkip, channel].slice(-200) });
+        } else if (subscribed && !noSkip.includes(channel)) {
+            list = [...list, channel].slice(-SKIP_MAX);
+        }
+        if (list.length === before.length && list.every((c, i) => c === before[i])) return;
+        await chrome.storage.local.set({ skipTTV: list });
+        queueSync();
+    }).catch(console.error);
+}
 
 // Serialize so overlapping triggers can't race on the rule.
 let syncChain = Promise.resolve();
