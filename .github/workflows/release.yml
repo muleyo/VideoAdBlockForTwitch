@@ -200,6 +200,8 @@ jobs:
           if gh release view "$TAG" > /dev/null 2>&1; then
             # a release for this tag already exists (for example created in the web UI): attach the files to it
             gh release upload "$TAG" dist/* --clobber
+            # fill in the notes unless someone already wrote some
+            [ -n "$(gh release view "$TAG" --json body --jq .body)" ] || gh release edit "$TAG" --notes-file "$NOTES"
           else
             gh release create "$TAG" dist/* --title "$TAG" --notes-file "$NOTES"
           fi
