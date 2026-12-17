@@ -30,6 +30,7 @@ jobs:
       # need them, so npm packages run by the other steps never see them.
       HAS_AMO: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
       HAS_CWS: ${{ secrets.CWS_SERVICE_ACCOUNT_JSON != '' && secrets.CWS_PUBLISHER_ID != '' && secrets.CWS_EXTENSION_ID != '' }}
+      HAS_DISCORD: ${{ secrets.DISCORD_WEBHOOK_URL != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,3 +206,49 @@ jobs:
           else
             gh release create "$TAG" dist/* --title "$TAG" --notes-file "$NOTES"
           fi
+
+      # Posts the release to a Discord channel through the webhook in the repository secret DISCORD_WEBHOOK_URL (skipped
+      # without it). The commits are sorted by what they touch: the extension (chrome/, firefox/) and the server (server/,
+      # the Docker files). Commit subjects go through jq, never into a shell command, and only the Updates role is allowed
+      # to be pinged, whatever the commits say.
+      # A Discord problem must not fail a release that is already published.
+      - name: Announce the release on Discord
+        if: env.HAS_DISCORD == 'true'
+        continue-on-error: true
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ICON: https://i.imgur.com/xdEG1BR.png
+          UPDATES_ROLE: '1583214486708293884'
+        run: |
+          case "$DISCORD_WEBHOOK_URL" in
+            https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*) ;;
+            *) echo "::error::DISCORD_WEBHOOK_URL is not a Discord webhook address"; exit 1 ;;
+          esac
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --match '[0-9]*' "$TAG^" 2>/dev/null || true)
+          range="$TAG"
+          [ -n "$prev" ] && range="$prev..$TAG"
+          ext=''; srv=''
+          while read -r sha; do
+            subject=$(git log -1 --format=%s "$sha")
+            files=$(git diff-tree --no-commit-id --name-only -r "$sha")
+            if grep -Eq '^(chrome|firefox)/' <<< "$files"; then ext+="- $subject"$'\n'; fi
+            if grep -Eq '^(server/|docker-compose\.yml$|Dockerfile$|\.env\.example$)' <<< "$files"; then srv+="- $subject"$'\n'; fi
+          done < <(git log --no-merges -n 100 --format=%H "$range")
+          jq -n --arg ext "$ext" --arg srv "$srv" --arg tag "$TAG" --arg url "$GITHUB_SERVER_URL/$GH_REPO/releases/tag/$TAG" --arg icon "$ICON" --arg role "$UPDATES_ROLE" '
+            # a field holds 1024 characters: keep whole lines and say how many were left out
+            def clip: split("\n") | map(select(length > 0) | .[0:200])
+              | reduce .[] as $l ({o: "", n: 0}; if (.o | length) + ($l | length) + 1 <= 940 then .o += $l + "\n" else .n += 1 end)
+              | (.o + (if .n > 0 then "- and \(.n) more\n" else "" end)) | rtrimstr("\n");
+            {
+              content: "<@&\($role)>",
+              allowed_mentions: {parse: [], roles: [$role]},
+              embeds: [{
+                title: "Twitch Adblock",
+                description: "Release notes · [\($tag)](\($url))",
+                thumbnail: {url: $icon},
+                fields: ([{name: "Browser Extension", value: ($ext | clip)}, {name: "Server", value: ($srv | clip)}] | map(select(.value != ""))),
+                footer: {text: "Twitch Adblock", icon_url: $icon}
+              }]
+            }' > "$RUNNER_TEMP/discord.json"
+          curl -sS --fail-with-body --max-time 20 --retry 2 -H 'Content-Type: application/json' \
+            -d @"$RUNNER_TEMP/discord.json" "$DISCORD_WEBHOOK_URL" > /dev/null
