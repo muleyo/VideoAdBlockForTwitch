@@ -70,11 +70,11 @@ test('an H.264 playlist with an ad is served with the live 360p stream in its pl
     assert.equal(stats.blocking, true, 'and the extension is told the 360p stream is on');
 });
 
-test('HEVC playlists keep the ad: only H.264 can take the 360p stream', async () => {
+test('HEVC playlists get the 360p stream in the break too', async () => {
     const out = await get('/media/blockchan/1.m3u8?codecs=av1,h265,h264');
     assert.equal(out.status, 200);
-    assert.match(out.body, /Amazon\|587/);
-    assert.ok(!/\/pbp\//.test(out.body));
+    assert.ok(!/Amazon/.test(out.body));
+    assert.match(out.body, /\/pbp\//);
 });
 
 test('the same ad is counted once however often it is polled, and the 360p stream is only asked for during a break', async () => {
