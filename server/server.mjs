@@ -275,7 +275,16 @@ async function swapFor(e, channel, master, index, text) {
     e.swap ??= {};
     const out = blockAds(e.swap, site, pbp);
     if (!out) return text;
-    if (out.ads.length) countBlocked(channel, out.ads);
+    if (out.swapped) {
+        let ads = out.ads;
+        if (!ads.length) {
+            // no break marker: one ad per stretch, a pause of 15 s ends it
+            const fresh = !e.swap.markless || Date.now() - e.swap.markless > 15_000;
+            e.swap.markless = Date.now();
+            if (fresh) ads = [{ id: `m${Date.now()}`, dur: out.adSecs }];
+        }
+        countBlocked(channel, ads);
+    }
     return out.text;
 }
 
