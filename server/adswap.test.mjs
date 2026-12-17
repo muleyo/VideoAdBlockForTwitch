@@ -63,6 +63,19 @@ test('later polls of the same break keep the same numbers for the same segments'
     assert.ok(contiguous(second.text));
 });
 
+test('a segment keeps the URL it was first served under when Twitch re-signs the live stream\'s URLs', () => {
+    const state = {};
+    const poll = (pbpTag, siteSegs, pbpSegs, seq) => blockAds(state, parseMedia(playlist(seq, siteSegs, { ranges: [16000] })), parseMedia(playlist(seq, pbpSegs, { tag: pbpTag })));
+    const first = poll('pbp1', [...regular(0, 8), ...regular(16000, 5, 'Amazon|587')], regular(0, 13), 500);
+    const second = poll('pbp2', [...regular(2000, 7), ...regular(16000, 8, 'Amazon|587')], regular(2000, 14), 501);
+    const urls = (text) => { const p = parseMedia(text); return new Map(p.segments.map((s, i) => [p.mediaSeq + i, s.url])); };
+    const ua = urls(first.text);
+    let shared = 0;
+    for (const [n, u] of urls(second.text)) if (ua.has(n)) { shared++; assert.equal(u, ua.get(n), 'segment ' + n); }
+    assert.ok(shared > 5, 'the polls overlap');
+    assert.ok([...urls(second.text).values()].some((u) => u.includes('/pbp2/')), 'new segments come under the new URLs');
+});
+
 test('after the break the account\'s live segments continue the numbers and are served numbered', () => {
     const state = {};
     blockAds(state, parseMedia(playlist(500, [...regular(0, 8), ...regular(16000, 7, 'Amazon|1')], { ranges: [16000] })), parseMedia(playlist(500, regular(0, 15), { tag: 'pbp' })));

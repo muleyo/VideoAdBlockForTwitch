@@ -81,6 +81,7 @@ export class Aligner {
     constructor() {
         this.nums = new Map(); // time granule -> number
         this.dropped = new Set();
+        this.served = new Map(); // number -> { url, map } as first sent to the player
         this.next = null;
         this.lastEnd = -Infinity;
     }
@@ -174,6 +175,12 @@ export function blockAds(state, site, pbp) {
     const list = merged || site.segments.map((s) => ({ ...s, src: 'site' }));
     const nums = state.aligner.number(list);
     const numbered = list.map((s, i) => ({ ...s, seq: nums[i] })).filter((s) => s.seq !== null);
+    // Twitch re-signs the picture-by-picture URLs now and then; the player gets each segment under the URL it first saw, so it never fetches one twice
+    for (const s of numbered) {
+        const first = state.aligner.served.get(s.seq);
+        if (first) { s.url = first.url; s.map = first.map; } else state.aligner.served.set(s.seq, { url: s.url, map: s.map });
+    }
+    for (const n of state.aligner.served.keys()) { if (n >= state.aligner.next - 600) break; state.aligner.served.delete(n); }
     const text = render(site, pbp, numbered);
     if (!text) return null;
     const covered = merged ? site.dateranges.filter((r) => r.cls === 'twitch-stitched-ad') : [];
