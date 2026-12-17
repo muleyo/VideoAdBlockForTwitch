@@ -111,7 +111,7 @@ Using one Twitch account for several people may go against Twitch's terms, and a
 | --- | --- |
 | The popup says "Server unreachable" | The server is not running or the address is wrong. Open `<address>/health`, it should say `ok`. |
 | Twitch still plays its own ads in Firefox | In `about:addons`, open Twitch Adblock, then Permissions, and allow access to `usher.ttvnw.net` and the `twitch.tv` sites. Also check that the add-on may run in private windows if you use one, then reload the Twitch tab. In the developer tools Network tab, filtering for `muleyo` should show `master/<channel>.m3u8` and `media/<channel>/…` requests. |
-| Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream (not covered). The ad swap also leaves two cases alone: players that pick an HEVC or AV1 variant (for example 1440p) and audio-only players keep Twitch's playlist, ad included. During a break the picture is 360p. |
+| Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream (not covered). The ad swap leaves audio-only players alone: they keep Twitch's playlist, ad included. During a break the picture is 360p, whatever quality you picked. |
 | Nothing happens after changing the address | Reload your Twitch tabs. |
 
 Problems with a server you run yourself are covered in its [troubleshooting section](server/README.md#troubleshooting).
