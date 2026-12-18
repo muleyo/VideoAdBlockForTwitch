@@ -8,6 +8,9 @@
 const KEEP_RANGES = new Set(['timestamp', 'twitch-session', 'twitch-trigger', 'twitch-assignment']);
 const GRANULE_MS = 25;
 const COVERED_MS = 150; // a segment that adds less than this beyond what was already served is a duplicate
+const SERVED_KEEP = 150; // segments back that keep the URL they were first sent under, far more than a playlist window
+// a copy that owns its characters: a slice of a playlist line keeps the whole playlist text alive, and these are kept for minutes
+const own = (s) => (typeof s === 'string' ? Buffer.from(s, 'latin1').toString('latin1') : s);
 
 export const isAdSegment = (s) => !!s.title && s.title.toLowerCase() !== 'live';
 
@@ -187,9 +190,9 @@ export function blockAds(state, site, pbp) {
     // Twitch re-signs the picture-by-picture URLs now and then; the player gets each segment under the URL it first saw, so it never fetches one twice
     for (const s of numbered) {
         const first = state.aligner.served.get(s.seq);
-        if (first) { s.url = first.url; s.map = first.map; } else state.aligner.served.set(s.seq, { url: s.url, map: s.map });
+        if (first) { s.url = first.url; s.map = first.map; } else state.aligner.served.set(s.seq, { url: own(s.url), map: own(s.map) });
     }
-    for (const n of state.aligner.served.keys()) { if (n >= state.aligner.next - 600) break; state.aligner.served.delete(n); }
+    for (const n of state.aligner.served.keys()) { if (n >= state.aligner.next - SERVED_KEEP) break; state.aligner.served.delete(n); }
     const text = render(site, pbp, numbered);
     if (!text) {
         state.sentTo = Math.max(state.sentTo ?? 0, site.mediaSeq + site.segments.length);

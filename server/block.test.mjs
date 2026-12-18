@@ -5,10 +5,11 @@ import http from 'node:http';
 
 const T0 = Date.parse('2026-12-15T22:21:00.000Z');
 const iso = (ms) => new Date(ms).toISOString();
-const state = { ad: true, marker: true, pbpTokens: 0 };
+const state = { ad: true, marker: true, maf: false, pbpTokens: 0 };
 
 function media(seq, segs, tag, titleOf = () => 'live') {
     const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${seq}`, `#EXT-X-DATERANGE:ID="playlist-session-1",CLASS="twitch-session",START-DATE="${iso(T0)}",END-ON-NEXT=YES`];
+    if (state.maf) lines.push(`#EXT-X-DATERANGE:ID="maf-ad-1",CLASS="twitch-maf-ad",START-DATE="${iso(T0 + 4000)}",PLANNED-DURATION=60.000,END-ON-NEXT=YES,X-TTV-MAF-AD-COMMERCIAL-ID="abc"`);
     let prevAd = false;
     segs.forEach((off, i) => {
         const title = titleOf(i);
@@ -89,6 +90,17 @@ test('the same ad is counted once however often it is polled, and the 360p strea
     assert.equal(state.pbpTokens, tokens, 'nothing asked for once the break is over');
     const nums = after.body.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/)[1];
     assert.ok(Number(nums) >= 100, 'still numbered');
+});
+
+test('a client-side ad break (the player fetches the ad, the segments stay live) is not passed on', async () => {
+    state.ad = false;
+    state.maf = true;
+    await get('/master/mafchan.m3u8?codecs=av1%2Ch265%2Ch264');
+    const out = await get('/media/mafchan/0.m3u8?codecs=av1,h265,h264');
+    assert.equal(out.status, 200);
+    assert.ok(!/maf-ad|MAF-AD/i.test(out.body), 'no client-side ad marker for the player to act on');
+    assert.match(out.body, /\/site\//, 'the live stream is untouched');
+    state.maf = false;
 });
 
 test('a break Twitch did not mark (a preroll) is swapped, shown as blocking, and counted once', async () => {

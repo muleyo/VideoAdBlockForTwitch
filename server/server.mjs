@@ -104,7 +104,9 @@ const upstream = (url, init = {}, kind = 'master') => {
 };
 
 // Twitch puts the requester's IP into playlists (e.g. a USER-IP session-data line); never pass that on to clients.
-const scrub = (text) => text.replaceAll('\u0000', '').split('\n').filter((l) => !/USER-IP/i.test(l)).join('\n');
+// Client-side ad breaks ("twitch-maf-ad", the player fetches the ad itself, the segments stay live) are dropped too: the
+// player would pause the stream for the whole break, and it is the account's ad token that would be handed to every viewer.
+const scrub = (text) => text.replaceAll('\u0000', '').split('\n').filter((l) => !/USER-IP/i.test(l) && !/^#EXT-X-DATERANGE:.*CLASS="twitch-maf-ad"/.test(l)).join('\n');
 
 // What Twitch says about the account (currentUser.hasTurbo), only asked with REQUIRE_TURBO. /health goes red when the account
 // has no Turbo, which makes the extension step aside instead of serving viewers a playlist with ads. The playback token's own
@@ -272,15 +274,17 @@ async function swapFor(e, channel, master, index, text) {
         const t = await getPbp(channel);
         if (t) pbp = parseMedia(t);
     }
-    e.swap ??= {};
-    const out = blockAds(e.swap, site, pbp);
+    // numbering and segment URLs differ per quality, so each one keeps its own state (viewers or tabs on other qualities share the channel)
+    e.swaps ??= new Map();
+    if (!e.swaps.has(index)) e.swaps.set(index, {});
+    const out = blockAds(e.swaps.get(index), site, pbp);
     if (!out) return text;
     if (out.swapped) {
         let ads = out.ads;
         if (!ads.length) {
             // no break marker: one ad per stretch, a pause of 15 s ends it
-            const fresh = !e.swap.markless || Date.now() - e.swap.markless > 15_000;
-            e.swap.markless = Date.now();
+            const fresh = !e.markless || Date.now() - e.markless > 15_000;
+            e.markless = Date.now();
             if (fresh) ads = [{ id: `m${Date.now()}`, dur: out.adSecs }];
         }
         countBlocked(channel, ads);
@@ -629,7 +633,8 @@ if (REQUIRE_TURBO) {
 
 server.headersTimeout = 10_000;
 server.requestTimeout = 10_000;
-server.keepAliveTimeout = 5_000;
+// longer than the tunnel's idle timeout: if we close an idle connection first, the tunnel can reuse it at that moment and answers 502 (no CORS headers, the player sees a network error)
+server.keepAliveTimeout = 120_000;
 
 // Keep serving; the server writes no logs at all.
 process.on('unhandledRejection', () => {});
