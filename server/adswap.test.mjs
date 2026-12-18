@@ -109,6 +109,26 @@ test('a preroll at the start of a session (the playlist is only ad, numbered fro
     assert.ok(!/Amazon/.test(out.text));
 });
 
+test('a preroll that went out as ad first and is swapped later runs on from the numbers the player already has, after a discontinuity', () => {
+    const state = {};
+    const first = playlist(0, regular(0, 3, 'Amazon|1'), { tag: 'ad1' });
+    assert.equal(blockAds(state, parseMedia(first), null), null, 'live stream not ready: the ad goes out as it is');
+    const out = blockAds(state, parseMedia(playlist(0, regular(0, 5, 'Amazon|1'), { tag: 'ad1' })), parseMedia(playlist(900, regular(0, 8), { tag: 'pbp' })));
+    assert.ok(out && out.swapped);
+    assert.ok(parseMedia(out.text).mediaSeq >= 3, 'numbers 0-2 were sent as ad already');
+    assert.ok(contiguous(out.text));
+    const lines = out.text.split('\n');
+    const firstSeg = lines.findIndex((l) => l.startsWith('https://'));
+    assert.ok(lines.slice(0, firstSeg).includes('#EXT-X-DISCONTINUITY'), 'the player is told the timeline changed');
+    // later polls keep the tag for as long as that segment is in the playlist
+    const again = blockAds(state, parseMedia(playlist(0, regular(0, 6, 'Amazon|1'), { tag: 'ad1' })), parseMedia(playlist(900, regular(0, 9), { tag: 'pbp' })));
+    assert.ok(again.text.includes('#EXT-X-DISCONTINUITY'));
+    assert.equal(parseMedia(again.text).mediaSeq, parseMedia(out.text).mediaSeq, 'same numbers for the same segments');
+    // once it has scrolled out, the tag is gone with it
+    const later = blockAds(state, parseMedia(playlist(0, regular(0, 8, 'Amazon|1'), { tag: 'ad1' })), parseMedia(playlist(901, regular(4000, 8), { tag: 'pbp' })));
+    assert.ok(!later.text.includes('#EXT-X-DISCONTINUITY'));
+});
+
 test('a break the live stream has not caught up with yet is held back, never shown', () => {
     const site = playlist(10, [...regular(0, 4), ...regular(8000, 4, 'Amazon|1')], { ranges: [8000] });
     const behind = playlist(10, regular(-40000, 10), { tag: 'pbp' });

@@ -149,7 +149,7 @@ export function render(site, pbp, segs) {
         const prev = list[i - 1];
         // a source switch, or a hole where an ad was left out
         const switched = i > 0 && (s.src !== prev.src || (s.pdt !== null && prev.pdt !== null && s.pdt - (prev.pdt + prev.dur * 1000) > 300));
-        if (switched || (i === 0 && s.disc && s.src === 'site')) lines.push('#EXT-X-DISCONTINUITY');
+        if (switched || s.forceDisc || (i === 0 && s.disc && s.src === 'site')) lines.push('#EXT-X-DISCONTINUITY');
         // each stream has its own init segment: declare it when it changes, after the discontinuity
         if (s.map && s.map !== curMap) { lines.push(s.map); curMap = s.map; }
         if (s.pdtRaw) lines.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdtRaw}`);
@@ -167,14 +167,23 @@ export function blockAds(state, site, pbp) {
     const ad = hasAd(site);
     if (!ad && !state.aligner) return null; // nothing was ever swapped on this stream: leave playlists exactly as Twitch sent them
     const merged = ad && pbp ? swapAds(site, pbp) : null;
-    if (ad && !merged) return null;
+    if (ad && !merged) {
+        // the player keeps this one's numbers: whatever is swapped in later has to run on from them, not reuse them
+        state.sentTo = Math.max(state.sentTo ?? 0, site.mediaSeq + site.segments.length);
+        return null;
+    }
     if (!state.aligner) {
         state.aligner = new Aligner();
         state.aligner.seed(site);
     }
+    if (state.sentTo != null) {
+        state.aligner.next = Math.max(state.aligner.next, state.sentTo);
+        state.discAt = state.aligner.next; // the ad the player already has and the stream after it share no timeline
+        state.sentTo = null;
+    }
     const list = merged || site.segments.map((s) => ({ ...s, src: 'site' }));
     const nums = state.aligner.number(list);
-    const numbered = list.map((s, i) => ({ ...s, seq: nums[i] })).filter((s) => s.seq !== null);
+    const numbered = list.map((s, i) => ({ ...s, seq: nums[i], forceDisc: nums[i] !== null && nums[i] === state.discAt })).filter((s) => s.seq !== null);
     // Twitch re-signs the picture-by-picture URLs now and then; the player gets each segment under the URL it first saw, so it never fetches one twice
     for (const s of numbered) {
         const first = state.aligner.served.get(s.seq);
@@ -182,7 +191,10 @@ export function blockAds(state, site, pbp) {
     }
     for (const n of state.aligner.served.keys()) { if (n >= state.aligner.next - 600) break; state.aligner.served.delete(n); }
     const text = render(site, pbp, numbered);
-    if (!text) return null;
+    if (!text) {
+        state.sentTo = Math.max(state.sentTo ?? 0, site.mediaSeq + site.segments.length);
+        return null;
+    }
     const covered = merged ? site.dateranges.filter((r) => r.cls === 'twitch-stitched-ad') : [];
     const adSecs = site.segments.reduce((t, s) => t + (isAdSegment(s) ? s.dur : 0), 0);
     // swapped: the live stream is on, whether or not Twitch marked the break (a preroll often has no marker)
