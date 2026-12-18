@@ -50,9 +50,22 @@ const hasVideo = () => !!document.querySelector('video');
 
 // While the server swaps a break for the live 360p stream, say so on the player (the picture is lower quality for a moment).
 const BANNER_ID = 'ttv-adblock-blocking';
+const HIDE_ID = 'ttv-adblock-hide-ad-text';
+// CSS, not removal: Twitch re-renders the label every tick, and the ad-seen check below still has to find it
+function hideAdText(on) {
+    const old = document.getElementById(HIDE_ID);
+    if (!on) { old?.remove(); return; }
+    if (old) return;
+    const style = document.createElement('style');
+    style.id = HIDE_ID;
+    style.textContent = '[data-a-target="video-ad-label"],[data-a-target="video-ad-countdown"],' +
+        'div:has(> [data-a-target="video-ad-label"]){display:none!important}';
+    (document.head || document.documentElement).appendChild(style);
+}
 function setBlocking(on) {
     const old = document.getElementById(BANNER_ID);
     const video = document.querySelector('video');
+    hideAdText(on && !!video);
     if (!on || !video) { old?.remove(); return; }
     const host = video.closest('[data-a-target="video-player"]') || video.parentElement;
     if (!host) return;
