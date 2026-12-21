@@ -20,7 +20,7 @@ globalThis.fetch = async (url) => {
 };
 
 process.env.PORT = '18789';
-process.env.BLOCK_ADS = 'false';
+process.env.TWITCH_AUTH_TOKEN = 'abcdefghijklmnopqrstuvwxyz1234';
 globalThis.ADBLOCK_TUNING = { clientMissPerSec: 1 }; // burst of 2
 await import('./server.mjs');
 await new Promise((r) => setTimeout(r, 300));

@@ -1,7 +1,8 @@
-// node --test --test-force-exit server/*.test.mjs    The playlist rewrite behind BLOCK_ADS, on playlists shaped like real captures.
+// node --test --test-force-exit tests/*.test.mjs    The playlist swap on playlists shaped like real captures.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMedia, blockAds } from './adswap.mjs';
+import { createRequire } from 'node:module';
+const { parseMedia, blockAds } = createRequire(import.meta.url)('../chrome/swaplib.js')();
 
 const iso = (ms) => new Date(ms).toISOString();
 const T0 = Date.parse('2026-12-15T22:21:00.000Z');

@@ -3,10 +3,8 @@ services:
     build: ./server
     restart: unless-stopped
     environment:
-      TWITCH_AUTH_TOKEN: ${TWITCH_AUTH_TOKEN:-}
+      TWITCH_AUTH_TOKEN: ${TWITCH_AUTH_TOKEN:?set TWITCH_AUTH_TOKEN in .env}
       PUBLIC_URL: ${PUBLIC_URL:-}
-      REQUIRE_TURBO: ${REQUIRE_TURBO:-false}
-      BLOCK_ADS: ${BLOCK_ADS:-true}
       TRUST_PROXY: "true"
     # nothing is logged (the server writes no logs; this also drops startup errors, see server/README.md)
     logging:
