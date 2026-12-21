@@ -1,9 +1,9 @@
 'use strict';
 
-// Runs on twitch.tv. Two jobs: count the ads the server saw for the channel being watched, and (opt-in) show a small muted
-// second player that plays the ads so the streamer is paid for them.
+// Runs on twitch.tv. Jobs: tell the page's player hook whether the extension is on (the hook itself runs in the page, inject.js),
+// show "Blocking ads..." and count the ads it swaps out, and (opt-in) show a small muted second player that plays the ads so the
+// streamer is paid for them.
 
-const DEFAULT_SERVER = 'https://adblock.muleyo.dev';
 const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 // first path segments that are Twitch pages, not channels
 const RESERVED = new Set([
@@ -14,16 +14,21 @@ const RESERVED = new Set([
 const BOX_ID = 'ttv-adblock-support';
 const FRAME_NAME = 'ttv-adblock-support';
 
-let settings = { enabled: true, server: DEFAULT_SERVER, support: false };
+let settings = { enabled: true, server: '', support: false };
 const dismissed = new Set();
+
+// page <-> extension: the hook in the player's worker listens here for the switch, and reports the swaps here
+const bus = new BroadcastChannel('ttv-adblock');
 
 function loadSettings(items) {
     const stored = (items.serverUrlTTV || '').replace(/\/+$/, '');
     settings = {
         enabled: items.onOffTTV !== 'false',
-        server: SERVER_RE.test(stored) ? stored : DEFAULT_SERVER,
+        // a Turbo server is optional: without one the ads are swapped out in the browser alone
+        server: SERVER_RE.test(stored) ? stored : '',
         support: items.supportTTV === 'true',
     };
+    bus.postMessage({ k: 'cfg', enabled: settings.enabled });
 }
 chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'supportTTV'], (items) => {
     loadSettings(items);
@@ -37,6 +42,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
     });
 });
 
+// The ad-free stream is only available to signed-in viewers: remember whether anybody is signed in, so the popup can say so.
+// (Only the fact is kept, never the login itself.)
+let signedInReported = null;
+function reportSignedIn() {
+    const now = /(?:^|;\s*)auth-token=[^;]+/.test(document.cookie);
+    if (now === signedInReported) return;
+    signedInReported = now;
+    chrome.storage.local.set({ signedInTTV: now ? 'true' : 'false' });
+}
+reportSignedIn();
+setInterval(reportSignedIn, 5000);
+
 // The channel whose stream page this is, or null (home, directory, videos, clips, settings, ...).
 function currentChannel() {
     const parts = location.pathname.split('/').filter(Boolean);
@@ -48,7 +65,7 @@ const hasVideo = () => !!document.querySelector('video');
 
 // --- "Blocking ads..." ------------------------------------------------------------------------------------------------
 
-// While the server swaps a break for the live 360p stream, say so on the player (the picture is lower quality for a moment).
+// While a break is swapped for the live 360p stream, say so on the player (the picture is lower quality for a moment).
 const BANNER_ID = 'ttv-adblock-blocking';
 const HIDE_ID = 'ttv-adblock-hide-ad-text';
 // CSS, not removal: Twitch re-renders the label every tick, and the ad-seen check below still has to find it
@@ -87,55 +104,31 @@ function setBlocking(on) {
 
 // --- statistics -----------------------------------------------------------------------------------------------------
 
-// channel -> last { n, s, age } the server reported while this page was open
-const cursors = new Map();
-const MAX_AGE_NEW = 45_000; // a server session younger than this started with this page, its preroll is ours
-
-async function pollStats() {
-    const channel = currentChannel();
-    if (!channel || !settings.enabled || !hasVideo()) { setBlocking(false); return; }
-    let r;
-    try {
-        const res = await fetch(`${settings.server}/ads/${channel}`, { cache: 'no-store', signal: AbortSignal.timeout(4000) });
-        if (!res.ok) return;
-        const body = await res.text();
-        if (body.length > 200) return; // the answer is three numbers
-        r = JSON.parse(body);
-    } catch {
-        return;
-    }
-    if (![r?.n, r?.s, r?.age].every((v) => Number.isFinite(v) && v >= 0)) return;
-    setBlocking(r.blocking === true);
-    const prev = cursors.get(channel);
-    let n = 0;
-    let s = 0;
-    if (!prev) {
-        // first look at this channel: only a fresh server session started with us, otherwise count from now on
-        if (r.age < MAX_AGE_NEW) { n = r.n; s = r.s; }
-    } else if (r.n >= prev.n && r.s >= prev.s) {
-        n = r.n - prev.n;
-        s = r.s - prev.s;
-    } else {
-        // the server's counter started over while we watched
-        n = r.n;
-        s = r.s;
-    }
-    cursors.set(channel, r);
+// The hook posts one message per swapped playlist (every couple of seconds while a break lasts): n new ads, s seconds of them.
+// The page can post here too; the background clamps what it takes.
+const BLOCK_HOLD_MS = 6000; // no message for this long: the break is over
+let blockTimer = 0;
+bus.onmessage = (e) => {
+    const m = e.data;
+    if (!m || m.k !== 'block' || !settings.enabled || !hasVideo()) return;
+    setBlocking(true);
+    clearTimeout(blockTimer);
+    blockTimer = setTimeout(() => setBlocking(false), BLOCK_HOLD_MS);
+    const n = Math.min(Math.max(Math.floor(Number(m.n)) || 0, 0), 50);
+    const s = Math.min(Math.max(Number(m.s) || 0, 0), 3600);
     if (n > 0 || s > 0) chrome.runtime.sendMessage({ type: 'ads', n, s });
-}
-// often enough for the banner to follow a break; the answer is a few numbers
-setTimeout(() => { pollStats(); setInterval(pollStats, 4000); }, 2000);
+};
 
 // --- subscribed viewers -----------------------------------------------------------------------------------------------
 
-// Subscribers of ad-free channels get no ads from Twitch, so the background keeps those channels out of the redirect.
+// With a Turbo server, subscribers of ad-free channels get no ads from Twitch, so the background keeps those channels out of the redirect.
 // The page shows a "manage" button to subscribers and a "subscribe" button to everyone else.
 const AD_UI = '[data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]';
 const subReported = new Map(); // channel -> last state sent
 let adReportedAt = 0;
 function checkSubscription() {
     const channel = currentChannel();
-    if (!channel || !settings.enabled || !hasVideo()) return;
+    if (!channel || !settings.enabled || !settings.server || !hasVideo()) return;
     const subscribed = document.querySelector('[data-a-target="manage-sub-button"]') ? true
         : document.querySelector('[data-a-target="subscribe-button"]') ? false : null;
     if (subscribed !== null && subReported.get(channel) !== subscribed) {

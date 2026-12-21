@@ -18,14 +18,14 @@
         <ol class="steps">
             <li><strong>Check the status card</strong> below. It should say Active.</li>
             <li><strong>Reload your Twitch tabs.</strong> Turn other Twitch ad blockers off first, they get in each other's way.</li>
-            <li><strong>Run your own server?</strong> Enter its address below. The setup guide is on GitHub.</li>
+            <li><strong>Have a Turbo server?</strong> Optional: enter its address below. Without one, ads are swapped out in your browser.</li>
         </ol>
 
         <section class="card" id="status" data-state="checking">
             <div class="status-row">
                 <span class="dot"></span>
                 <div class="status-text">
-                    <strong id="status-title">Checking server</strong>
+                    <strong id="status-title">Checking</strong>
                     <span id="status-detail"></span>
                 </div>
                 <label class="switch">
@@ -36,16 +36,16 @@
         </section>
 
         <section class="card">
-            <label class="field" for="server_url">Server address</label>
-            <input type="text" id="server_url" name="server_url" placeholder="https://adblock.muleyo.dev" spellcheck="false" autocomplete="off" />
-            <p class="hint">Leave empty to use the default, <code>adblock.muleyo.dev</code>.</p>
+            <label class="field" for="server_url">Turbo server (optional)</label>
+            <input type="text" id="server_url" name="server_url" placeholder="https://your-server.example" spellcheck="false" autocomplete="off" />
+            <p class="hint">Leave empty to block ads in your browser alone.</p>
         </section>
 
         <button type="button" class="btn" id="reload" data-tip="Reloads every open Twitch tab so the new settings apply">Reload Twitch tabs</button>
 
         <p class="notice">You can change these settings later from the extension icon.</p>
 
-        <a class="donate" href="https://pay.muleyo.dev/?donation=true" target="_blank" rel="noopener" data-tip="Running the server costs money. Your support keeps it online and free for everyone.">Support this extension ❤️</a>
+        <a class="donate" href="https://pay.muleyo.dev/?donation=true" target="_blank" rel="noopener" data-tip="Twitch Adblock is free and open source. Your support keeps it maintained.">Support this extension ❤️</a>
 
         <footer>
             <a href="https://github.com/muleyo/VideoAdBlockForTwitch" target="_blank" rel="noopener" data-tip="Source code on GitHub"><img src="github.png" alt="GitHub" /></a>

@@ -5,6 +5,12 @@ const wake = () => chrome.runtime.sendMessage({ type: 'wake' }).catch(() => {});
 wake();
 setInterval(wake, 60_000);
 
+// The ad swap runs in the page (inject.js); it follows the switch in the popup through this channel
+const bus = new BroadcastChannel('ttv-adblock');
+const sendConfig = () => chrome.storage.local.get('onOffTTV', (items) => bus.postMessage({ k: 'cfg', enabled: items.onOffTTV !== 'false' }));
+sendConfig();
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.onOffTTV) sendConfig(); });
+
 // Runs inside player.twitch.tv frames, but only does anything in the extension's own small ad player: it asks for the lowest
 // quality, the picture is not meant to be watched, and it keeps the bandwidth down. A frame's name is chosen by whoever embeds
 // it, so it also has to sit on www.twitch.tv: another site must not be able to change the viewer's player settings.

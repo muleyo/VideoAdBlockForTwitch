@@ -189,7 +189,7 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <img class="logo" src="logo.svg" alt="Twitch Adblock logo" width="88" height="88">
         <h1>Twitch, <span class="grad">without the ad breaks.</span></h1>
-        <p class="lead">Install, reload Twitch, watch. No commercial break screens, no black screens. Free and open source.</p>
+        <p class="lead">Install, sign in to Twitch, watch. No commercial break screens, no black screens. Free and open source.</p>
         <div class="cta">
             <a class="btn primary" href="https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/></svg>
@@ -201,7 +201,7 @@ footer a:hover { color: var(--text); }
             </a>
         </div>
         <p class="sub">Works in Chrome, Edge, Brave and other Chromium browsers, and in Firefox 140 or newer.</p>
-        <img class="shot" src="popup.png" alt="The extension popup showing the Active, Paused and Server unreachable states" width="1680" height="949">
+        <img class="shot" src="popup.png" alt="The extension popup showing the Active and Paused states" width="1680" height="949">
     </div>
 </div>
 
@@ -223,23 +223,23 @@ footer a:hover { color: var(--text); }
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg></div>
-                <h3>Video straight from Twitch</h3>
-                <p>Only the small playlist file goes through the server. The video itself comes from Twitch's own servers, so it stays fast.</p>
+                <h3>No server in between</h3>
+                <p>The extension works in your browser and talks to Twitch only. The video comes from Twitch's own servers, so it stays fast.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></div>
                 <h3>Open source</h3>
-                <p>The extension and the server are both on GitHub under GPL-3.0. Read every line, or run your own server.</p>
+                <p>The extension is on GitHub under GPL-3.0. Read every line.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
-                <h3>Nothing is logged</h3>
-                <p>The server writes no logs. It gets the channel name, never your login, cookies or page content.</p>
+                <h3>Nothing leaves your browser</h3>
+                <p>No account with us, no tracking. Your Twitch sign-in goes to Twitch's own API for the ad-free stream and nowhere else.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg></div>
                 <h3>Fails safe</h3>
-                <p>If the server is ever down, the extension steps aside and Twitch plays as usual instead of breaking.</p>
+                <p>If the ad-free stream can't be had, Twitch plays as usual instead of breaking.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
@@ -258,16 +258,16 @@ footer a:hover { color: var(--text); }
 <section id="how" class="alt">
     <div class="wrap center">
         <p class="eyebrow">How it works</p>
-        <h2>One redirect. That's all.</h2>
-        <p class="section-lead">The extension redirects a single request, the stream playlist. It doesn't touch the page or block anything inside it.</p>
-        <div class="flow" role="img" aria-label="Twitch player, to the playlist server, to Twitch, and back with the ad break replaced">
+        <h2>It looks at the playlist, nothing else.</h2>
+        <p class="section-lead">The extension reads each playlist the player fetches. It doesn't block anything inside the page.</p>
+        <div class="flow" role="img" aria-label="Twitch player, to the extension, to Twitch, and back with the ad break replaced">
             <div class="node"><b>Twitch player</b>asks for the playlist</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
-            <div class="node"><b>Playlist server</b>swaps ad breaks for the live feed</div>
+            <div class="node"><b>Extension</b>spots an ad break in it</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
-            <div class="node"><b>Twitch</b>returns the playlist and the live feed</div>
+            <div class="node"><b>Twitch</b>returns the live feed for the break</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
-            <div class="node"><b>Your player</b>loads the video from Twitch</div>
+            <div class="node"><b>Your player</b>plays on, then loads video from Twitch</div>
         </div>
     </div>
 </section>
@@ -276,10 +276,10 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <p class="eyebrow">Get started</p>
         <h2>Ready in under a minute.</h2>
-        <p class="section-lead">There is nothing to set up. The extension uses the project's server by default.</p>
+        <p class="section-lead">There is nothing to set up. You only need to be signed in to Twitch.</p>
         <ol class="steps">
             <li><h3>Install the extension</h3><p>Pick your browser below.</p></li>
-            <li><h3>Reload your Twitch tabs</h3><p>Turn other Twitch ad blockers off first, they get in each other's way.</p></li>
+            <li><h3>Sign in to Twitch and reload your tabs</h3><p>Turn other Twitch ad blockers off first, they get in each other's way.</p></li>
             <li><h3>Check the popup</h3><p>The status card says <b>Active</b> when everything works.</p></li>
         </ol>
         <div class="install" style="margin-top: 30px">
@@ -310,23 +310,27 @@ footer a:hover { color: var(--text); }
 
         <details>
             <summary>Is it free?</summary>
-            <div><p>Yes. Running the server costs money, so donations are welcome but never required.</p></div>
+            <div><p>Yes. Donations are welcome but never required.</p></div>
         </details>
         <details>
-            <summary>What does the extension send to the server?</summary>
-            <div><p>The name of the channel you open, and your IP address as part of the request. No login, cookies or page content. The server writes no logs, and the addresses it uses for rate limiting live in memory for a few minutes. Cloudflare carries the traffic and can see requests on its side. See the <a href="https://github.com/muleyo/VideoAdBlockForTwitch/blob/HEAD/PRIVACY.md">privacy policy</a>.</p></div>
+            <summary>What does the extension send?</summary>
+            <div><p>Nothing to us. It talks to Twitch only: during an ad break it asks Twitch's own API for the ad-free stream, using your Twitch sign-in, and nowhere else. See the <a href="https://github.com/muleyo/VideoAdBlockForTwitch/blob/HEAD/PRIVACY.md">privacy policy</a>.</p></div>
         </details>
         <details>
-            <summary>Can I run my own server?</summary>
-            <div><p>Yes. The server is a small Node app with no dependencies, and a Docker setup with a Cloudflare Tunnel is included. A Twitch login is optional. Enter its address in the popup under Server. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch/tree/HEAD/server#readme">setup guide</a> is in the README.</p></div>
+            <summary>Do I have to be signed in?</summary>
+            <div><p>Yes. Twitch only keeps the picture-by-picture feed free of ads for signed-in viewers. Signed out, the ad plays as it would without the extension, and the popup asks you to sign in.</p></div>
+        </details>
+        <details>
+            <summary>What is the optional Turbo server?</summary>
+            <div><p>A small server that shares one Twitch account with Turbo and serves its ad-free playlists. It is only for people who run or were given one: enter its address in the popup. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch/tree/HEAD/server#readme">setup guide</a> is in the repository.</p></div>
         </details>
         <details>
             <summary>Is this allowed by Twitch?</summary>
-            <div><p>Probably not, in the strict sense. The server works around Twitch's ads, and using one account for several people may go against Twitch's terms of service. If you run your own server, that is your decision and your account.</p></div>
+            <div><p>Probably not, in the strict sense. The extension works around Twitch's ads, which may go against Twitch's terms of service. Using it is your decision.</p></div>
         </details>
         <details>
             <summary>It doesn't seem to work, what now?</summary>
-            <div><p>Open the popup and read the status card. Turn other Twitch ad blockers off, then reload your Twitch tabs. On Firefox, check that the add-on may access <code>usher.ttvnw.net</code> and the twitch.tv sites in <code>about:addons</code>. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#troubleshooting">troubleshooting table</a> lists more, or ask on <a href="https://discord.gg/cmH7WYUxkq">Discord</a>.</p></div>
+            <div><p>Open the popup and read the status card. Make sure you are signed in to Twitch, turn other Twitch ad blockers off, then reload your Twitch tabs. On Firefox, check that the add-on may access the twitch.tv sites in <code>about:addons</code>. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#troubleshooting">troubleshooting table</a> lists more, or ask on <a href="https://discord.gg/cmH7WYUxkq">Discord</a>.</p></div>
         </details>
         <details>
             <summary>Why not block the ads in the page like other blockers?</summary>
@@ -339,8 +343,8 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <div class="box">
             <p class="eyebrow">Support the project</p>
-            <h2>Keep the server running.</h2>
-            <p>Running the server costs money. If the extension is useful to you, you can chip in.</p>
+            <h2>Keep it maintained.</h2>
+            <p>Twitch changes how it serves ads now and then. If the extension is useful to you, you can chip in.</p>
             <div class="cta">
                 <a class="btn primary" href="https://pay.muleyo.dev/?donation=true">Support this extension &#10084;&#65039;</a>
                 <a class="btn" href="https://discord.gg/cmH7WYUxkq">Join the Discord</a>

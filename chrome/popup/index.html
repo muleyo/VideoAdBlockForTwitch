@@ -19,7 +19,7 @@
             <div class="status-row">
                 <span class="dot"></span>
                 <div class="status-text">
-                    <strong id="status-title">Checking server</strong>
+                    <strong id="status-title">Checking</strong>
                     <span id="status-detail"></span>
                 </div>
                 <label class="switch" data-tip="Turn Twitch Adblock on or off" data-tip-align="end">
@@ -30,7 +30,7 @@
         </section>
 
         <section class="card" id="stats">
-            <div class="stat-row" data-tip="Ads the server covered while you watched. An estimate.">
+            <div class="stat-row" data-tip="Ad breaks swapped for the live stream while you watched. An estimate.">
                 <div class="stat"><strong id="stat-ads">0</strong><span>ads blocked</span></div>
                 <div class="stat"><strong id="stat-time">0 s</strong><span>of ads skipped</span></div>
             </div>
@@ -56,15 +56,15 @@
         <button type="button" class="btn" id="reload" data-tip="Reloads every open Twitch tab so the new settings apply">Reload Twitch tabs</button>
 
         <details class="card">
-            <summary>Server</summary>
+            <summary>Turbo server (optional)</summary>
             <div class="details-body">
                 <label class="field" for="server_url">Address</label>
-                <input type="text" id="server_url" name="server_url" placeholder="https://adblock.muleyo.dev" spellcheck="false" autocomplete="off" />
-                <p class="hint">Leave empty to use the default. To use your own server, enter its https address.</p>
+                <input type="text" id="server_url" name="server_url" placeholder="https://your-server.example" spellcheck="false" autocomplete="off" />
+                <p class="hint">Ads are blocked in your browser without a server. Only enter an address if you run or were given a Turbo sharing server (https).</p>
             </div>
         </details>
 
-        <a class="donate" href="https://pay.muleyo.dev/?donation=true" target="_blank" rel="noopener" data-tip="Running the server costs money. Your support keeps it online and free for everyone.">Support this extension ❤️</a>
+        <a class="donate" href="https://pay.muleyo.dev/?donation=true" target="_blank" rel="noopener" data-tip="Twitch Adblock is free and open source. Your support keeps it maintained.">Support this extension ❤️</a>
 
         <footer>
             <a href="https://github.com/muleyo/VideoAdBlockForTwitch" target="_blank" rel="noopener" data-tip="Source code on GitHub"><img src="github.png" alt="GitHub" /></a>

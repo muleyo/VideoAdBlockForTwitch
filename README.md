@@ -19,14 +19,14 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#install-the-extension">Install</a> ·
-  <a href="#run-your-own-server">Server</a> ·
+  <a href="#turbo-server-optional">Turbo server</a> ·
   <a href="#privacy-and-security">Privacy</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. The extension sends the player's playlist request to a small server, and when a playlist has an ad in it, the server swaps the break for the same broadcast's ad-free 360p feed (the stream Twitch serves for picture-by-picture). The video itself still comes straight from Twitch.
+Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. It runs in the page next to Twitch's player: when a playlist has an ad in it, the extension swaps the break for the same broadcast's ad-free 360p feed (the stream Twitch serves for picture-by-picture). The video itself still comes straight from Twitch, and no server is needed.
 
-In our tests, Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. The picture-by-picture feed stays clean, so playback carries on, at 360p for the length of the break, and goes back to full quality afterwards.
+In our tests, Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. The picture-by-picture feed of a signed-in session stays clean, so playback carries on, at 360p for the length of the break, and goes back to full quality afterwards. **You have to be signed in to Twitch** for this: signed out, the ad plays as it would without the extension.
 
 <p align="center">
   <img src="assets/popup.png" alt="The extension popup: active, paused and server unreachable" width="100%">
@@ -37,29 +37,28 @@ In our tests, Twitch now puts the same ad on every backup stream during a break.
 ```mermaid
 sequenceDiagram
     participant P as Twitch player
-    participant S as Playlist server
+    participant E as Extension (in the page)
     participant T as Twitch
-    P->>S: playlist request (redirected by the extension)
-    S->>T: fetch playlist
-    T-->>S: playlist (with an ad, during a break)
-    S->>T: during a break: fetch the live 360p picture-by-picture playlist
-    T-->>S: playlist without the ad
-    S-->>P: playlist with the break replaced
+    P->>T: playlist request
+    T-->>E: playlist (with an ad, during a break)
+    E->>T: during a break: fetch the live 360p picture-by-picture playlist (your login)
+    T-->>E: playlist without the ad
+    E-->>P: playlist with the break replaced
     P->>T: download video segments directly
 ```
 
-- The extension only redirects one request, the stream playlist from `usher.ttvnw.net`. It does not touch the page.
-- If the server is down, the extension steps aside and Twitch plays as usual, with ads, instead of breaking.
-- If Twitch already serves you without ads, the extension leaves the request alone. You get Twitch's own full-quality stream and the server never sees that channel. It knows this in two ways: the `show_ads` and `hide_ads` flags in the player's own playback token (Turbo), and the Twitch page showing that you are subscribed to the channel you are watching. The page check cannot tell whether the channel gives subscribers an ad-free stream. If an ad plays on such a channel, the channel goes back to the server until you restart the browser. The first time you open a channel you are subscribed to, it still goes through the server, and the next load or reload of that channel skips it.
+- Twitch's player fetches its playlists in a web worker. The extension adds a few lines to that worker, so it can look at each playlist before the player does. Playlists without an ad pass through untouched.
+- When a playlist has an ad, the extension asks Twitch for a picture-by-picture session of your own account (your sign-in goes to Twitch's own API for this, nowhere else) and puts the live segments of the break in its place. The player sees one continuous stream.
+- The extension talks to Twitch only. There is no server in between, and no account other than yours.
+- If Twitch already serves you without ads (Turbo, or a subscription to a channel that gives subscribers an ad-free stream), there is nothing to swap and the extension does nothing.
 - The extension's static rules also block a few ad and tracker domains.
+- A [Turbo server](#turbo-server-optional) is an optional extra for people who share a Turbo account.
 
 ## Quick start
 
 1. **Install the extension** from the [Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/).
-2. **Reload your Twitch tabs.** The extension uses the server at `https://adblock.muleyo.dev` by default, so there is nothing to set up.
-3. Check the popup. The status card says Active when the server answers.
-
-Want your own server instead? See [Run your own server](#run-your-own-server).
+2. **Sign in to Twitch** and reload your Twitch tabs. There is nothing to set up.
+3. Check the popup. The status card says Active, or asks you to sign in.
 
 ## Install the extension
 
@@ -86,34 +85,36 @@ Download the zip for your browser from the [latest release](https://github.com/m
 
 Turn other Twitch ad blockers off while you use this one, they get in each other's way.
 
-## Run your own server
+## Turbo server (optional)
 
-The extension works with the server at `https://adblock.muleyo.dev` out of the box. To run your own you need Docker or Node 18+ and an https address, for example a Cloudflare tunnel. No Twitch account is needed, and no Turbo.
+Nothing about the ad swap needs a server. The extension can also use a small playlist server that shares one Twitch account with Turbo: it fetches playlists as that account, so they come without ads, in full quality. You only need this if you run, or were given, such a server. Enter its address in the popup under Turbo server. If it is unreachable or stops serving ad-free streams, the extension steps aside and swaps ads in your browser as usual.
+
+To run one you need a Twitch account with Turbo, Docker or Node 18+, and an https address, for example a Cloudflare tunnel.
 
 ```sh
-cp .env.example .env     # fill in TUNNEL_TOKEN and PUBLIC_URL
+cp .env.example .env     # fill in TWITCH_AUTH_TOKEN, TUNNEL_TOKEN and PUBLIC_URL
 docker compose --profile named up -d --build
 ```
 
-Then enter the address in the popup under Server. Setup steps, all settings, endpoints and troubleshooting are in the **[server documentation](server/README.md)**.
-
-Using one Twitch account for several people may go against Twitch's terms, and a login does not make ads go away. Run it without one if you can.
+Setup steps, all settings, endpoints and troubleshooting are in the **[server documentation](server/README.md)**. Using one Twitch account for several people may go against Twitch's terms, and Twitch can flag the account.
 
 ## Privacy and security
 
-- The extension sends the channel name you open, and your IP address, to its server. By default that is `https://adblock.muleyo.dev`, run by the project. It sends no login, cookies or page content. You can point it at your own server in the popup. See [PRIVACY.md](PRIVACY.md).
-- The extension counts ads locally: while you watch a channel it asks its server for `/ads/<channel>` (the channel name it already sends) and keeps the totals in your browser's extension storage. The totals are never sent anywhere, and the popup can reset them.
-- The server writes no logs and keeps everything in memory. More in the [server documentation](server/README.md#security-and-privacy).
+- With no server set, the extension only talks to Twitch. It reads the sign-in cookie of twitch.tv the way Twitch's own page does, and uses it for one request to Twitch's API: the picture-by-picture session. It never sends it anywhere else. See [PRIVACY.md](PRIVACY.md).
+- If you enter a Turbo server, the extension sends it the channel name you open, and your IP address. It sends no login, cookies or page content.
+- The extension counts ads locally: the page tells it how many breaks were swapped, and the totals stay in your browser's extension storage. They are never sent anywhere, and the popup can reset them.
+- A Turbo server writes no logs and keeps everything in memory. More in the [server documentation](server/README.md#security-and-privacy).
 - **Support streamers** (off by default) opens a small muted second Twitch player in a corner of the page. It runs in your own Twitch session, so Twitch serves and counts the ads exactly as it would for any viewer, and your main player stays ad-free. While it is on, that player's requests are neither redirected nor blocked, so Twitch's ad and tracking requests from it go through. It also plays the stream a second time (at the lowest quality), so it uses some bandwidth and the streamer sees one extra viewer. Whether a small muted player counts as a valid ad view is up to Twitch and the advertisers.
 
 ## Troubleshooting
 
 | Problem | Likely cause |
 | --- | --- |
-| The popup says "Server unreachable" | The server is not running or the address is wrong. Open `<address>/health`, it should say `ok`. |
-| Twitch still plays its own ads in Firefox | In `about:addons`, open Twitch Adblock, then Permissions, and allow access to `usher.ttvnw.net` and the `twitch.tv` sites. Also check that the add-on may run in private windows if you use one, then reload the Twitch tab. In the developer tools Network tab, filtering for `muleyo` should show `master/<channel>.m3u8` and `media/<channel>/…` requests. |
-| Ads still show | Another extension is interfering, the status card says Paused or unreachable, or the ad is requested by the player itself rather than the stream (not covered). The ad swap leaves audio-only players alone: they keep Twitch's playlist, ad included. During a break the picture is 360p, whatever quality you picked. |
-| Nothing happens after changing the address | Reload your Twitch tabs. |
+| The popup says "Sign in to Twitch" | Ads can only be swapped out while you are signed in. Sign in on twitch.tv and reload the tab. |
+| Ads still show | You are signed out, another extension is interfering (turn other Twitch ad blockers off), the popup says Paused, or Twitch changed how it serves ads. The ad swap leaves audio-only players alone: they keep Twitch's playlist, ad included. During a break the picture is 360p, whatever quality you picked. |
+| Ads still show in Firefox | In `about:addons`, open Twitch Adblock, then Permissions, and allow access to the `twitch.tv` sites. Also check that the add-on may run in private windows if you use one, then reload the Twitch tab. |
+| "Blocking ads..." shows but the picture freezes | Pause and play again, and tell us the channel and time on Discord or in an issue. To see what the extension does, run `localStorage.setItem('ttv-adblock-debug', '1')` in the console of a Twitch tab and reload. |
+| The popup says "Turbo server unreachable" | Only if you set a Turbo server: it is not running or the address is wrong. Open `<address>/health`, it should say `ok`. Ads are swapped in your browser meanwhile. |
 
 Problems with a server you run yourself are covered in its [troubleshooting section](server/README.md#troubleshooting).
 
@@ -122,11 +123,12 @@ Problems with a server you run yourself are covered in its [troubleshooting sect
 ```
 chrome/    Chromium extension (Manifest V3)
 firefox/   Firefox extension (Manifest V3, Firefox 140+)
-server/    Playlist server, Dockerfile, tests and its documentation
+server/    Optional Turbo sharing server, Dockerfile, tests and its documentation
+tests/     Tests of the ad swap (node --test --test-force-exit tests/*.test.mjs)
 assets/    Logo and README images
 ```
 
-The extension is a single declarativeNetRequest redirect plus a popup. `chrome/` and `firefox/` share the same code, only the manifests differ.
+The ad swap lives in `chrome/swaplib.js` (playlist rewrite), `chrome/worker.js` (the hook inside Twitch's player worker) and `chrome/inject.js` (puts the hook into the worker); the rest is a content script, the popup and the optional redirect to a Turbo server. `chrome/` and `firefox/` share the same code, only the manifests differ.
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go through [SECURITY.md](SECURITY.md), not a public issue.
 
@@ -134,7 +136,7 @@ Releases are built by a GitHub Actions workflow when a version tag such as `v6.0
 
 ## Support the project
 
-Running the server costs money. If the extension is useful to you, you can chip in:
+Twitch Adblock is free and open source. If it is useful to you, you can chip in:
 
 [**Donate**](https://pay.muleyo.dev/?donation=true)
 

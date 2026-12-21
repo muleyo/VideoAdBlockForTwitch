@@ -1,5 +1,4 @@
 const RULE_ID = 1000;
-const DEFAULT_SERVER = 'https://adblock.muleyo.dev';
 
 // Show options and install message on first install only.
 function handleInstalled(details) {
@@ -24,8 +23,9 @@ async function serverIsUp(server) {
     }
 }
 
-// Twitch's player asks usher.ttvnw.net for the stream playlist; with the rule on, it gets ours instead.
-// The rule is dropped while the server is unreachable so Twitch keeps working (with ads) instead of failing.
+// The ads are swapped out in the page (inject.js), no server needed. A Turbo server is optional: when the viewer enters one,
+// Twitch's player asks it for the stream playlist instead of usher.ttvnw.net.
+// The rule is dropped while the server is unreachable so Twitch keeps working instead of failing.
 // Same shape the popup accepts; the value ends up in a regexSubstitution, so nothing else may get through.
 const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 
@@ -63,7 +63,13 @@ const AD_FREE_RE = '^https://usher\\.ttvnw\\.net/api/(?:v2/)?channel/hls/[a-zA-Z
 async function syncRule() {
     const { onOffTTV, serverUrlTTV, supportTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'supportTTV']);
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
-    const server = SERVER_RE.test(stored) ? stored : DEFAULT_SERVER;
+    const server = SERVER_RE.test(stored) ? stored : '';
+    if (!server) {
+        await chrome.alarms.clear('server-check');
+        const stale = (await chrome.declarativeNetRequest.getDynamicRules()).map((r) => r.id);
+        if (stale.length) await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: stale });
+        return;
+    }
     const open = await twitchOpen();
     // the health check only runs on this alarm, and only while Twitch is open
     if (open) {
@@ -106,6 +112,20 @@ async function syncRule() {
             },
         });
     }
+    // The extension's own request for the ad-free session (worker.js, marked ttvpbp) goes to Twitch, not to the server.
+    if (enabled) {
+        addRules.push({
+            id: RULE_ID + 4,
+            priority: 5,
+            action: { type: 'allow' },
+            condition: {
+                regexFilter: '^https://usher\\.ttvnw\\.net/api/v2/channel/hls/[a-zA-Z0-9_]+\\.m3u8\\?(?:[^#]*&)?ttvpbp=1(?:&|$)',
+                isUrlFilterCaseSensitive: false,
+                initiatorDomains: ['twitch.tv'],
+                resourceTypes: ['xmlhttprequest', 'other'],
+            },
+        });
+    }
     // Viewers Twitch already serves without ads (subscribers of ad-free channels, Turbo) keep their own full-quality stream.
     // The player's token rides in the usher URL, so its show_ads/hide_ads flags decide it; an allow rule outranks the redirects.
     if (enabled) {
@@ -138,7 +158,7 @@ async function syncRule() {
     await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
 }
 
-// Ad statistics: the page reports ads the server saw while the user watched, the totals are kept here.
+// Ad statistics: the page reports the ads it swapped out while the user watched, the totals are kept here.
 // Serialized so two tabs can't overwrite each other's update.
 let statsChain = Promise.resolve();
 chrome.runtime.onMessage.addListener((msg, sender) => {

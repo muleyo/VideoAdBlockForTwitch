@@ -77,8 +77,8 @@ jobs:
           echo "NOTES=$RUNNER_TEMP/notes.md" >> "$GITHUB_ENV"
           cat "$RUNNER_TEMP/notes.md"
 
-      - name: Server tests
-        run: node --test --test-force-exit server/*.test.mjs
+      - name: Tests
+        run: node --test --test-force-exit server/*.test.mjs tests/*.test.mjs
 
       # web-ext and everything it depends on come from .github/ci/package-lock.json (hashes checked, no install scripts),
       # not from whatever npm resolves on the day. Update it with: cd .github/ci && npm install --package-lock-only --ignore-scripts

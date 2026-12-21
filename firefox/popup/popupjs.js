@@ -1,7 +1,6 @@
 'use strict';
 
 // Keep in sync with background.js.
-const DEFAULT_SERVER = 'https://adblock.muleyo.dev';
 const SERVER_RE = /^(https:\/\/[a-z0-9.-]+(:\d{1,5})?|http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?)$/i;
 
 const onOff = document.querySelector('input[name=checkbox_ad]');
@@ -22,21 +21,27 @@ function show(state, heading, text) {
 }
 
 async function refreshStatus() {
-    const { onOffTTV, serverUrlTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV']);
+    const { onOffTTV, serverUrlTTV, signedInTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'signedInTTV']);
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
-    const server = SERVER_RE.test(stored) ? stored : DEFAULT_SERVER;
-    const host = new URL(server).host;
+    const server = SERVER_RE.test(stored) ? stored : '';
     if (onOffTTV === 'false') {
         show('off', 'Paused', 'Twitch plays as usual.');
         return;
     }
+    // the ads are swapped out in the browser; a Turbo server is an optional extra
+    if (!server) {
+        if (signedInTTV === 'false') show('warn', 'Sign in to Twitch', 'Ad breaks can only be swapped out while you are signed in.');
+        else show('on', 'Active', 'Swapping ad breaks for the live stream');
+        return;
+    }
+    const host = new URL(server).host;
     show('checking', 'Checking server', host);
     try {
         const res = await fetch(server + '/health', { signal: AbortSignal.timeout(3000), cache: 'no-store' });
-        if (res.ok) show('on', 'Active', 'Ad-free playback via ' + host);
-        else show('warn', 'Server needs attention', 'Twitch plays as usual until it recovers. ' + host);
+        if (res.ok) show('on', 'Active', 'Ad-free playback via Turbo server ' + host);
+        else show('warn', 'Turbo server needs attention', 'Ads are swapped in your browser meanwhile. ' + host);
     } catch {
-        show('warn', 'Server unreachable', 'Twitch plays as usual. ' + host);
+        show('warn', 'Turbo server unreachable', 'Ads are swapped in your browser meanwhile. ' + host);
     }
 }
 
@@ -92,7 +97,7 @@ reload.addEventListener('click', async () => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.onOffTTV || changes.serverUrlTTV) refreshStatus();
+    if (changes.onOffTTV || changes.serverUrlTTV || changes.signedInTTV) refreshStatus();
     if (changes.statsTTV) renderStats(changes.statsTTV.newValue);
 });
 
