@@ -189,7 +189,7 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <img class="logo" src="logo.svg" alt="Twitch Adblock logo" width="88" height="88">
         <h1>Twitch, <span class="grad">without the ad breaks.</span></h1>
-        <p class="lead">Install, sign in to Twitch, watch. No commercial break screens, no black screens. Free and open source.</p>
+        <p class="lead">Install, reload Twitch, watch. No commercial break screens, no black screens. Free and open source.</p>
         <div class="cta">
             <a class="btn primary" href="https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho">
                 <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/></svg>
@@ -209,7 +209,7 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <p class="eyebrow">Why it works</p>
         <h2>Ads never reach your player.</h2>
-        <p class="section-lead">Most blockers fight the ad after Twitch starts it. Twitch Adblock swaps the break for the same stream's ad-free feed before your player ever sees the ad.</p>
+        <p class="section-lead">Most blockers fight the ad after Twitch starts it. Twitch Adblock swaps the break for the same stream without the ad before your player ever sees it.</p>
         <div class="grid">
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8.4 8 9 4.6-.6 8-4 8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg></div>
@@ -218,8 +218,8 @@ footer a:hover { color: var(--text); }
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div>
-                <h3>Full quality between breaks</h3>
-                <p>Source quality, up to 1440p where the channel offers it and your browser can decode it. During an ad break the picture is 360p, then it goes back.</p>
+                <h3>Full quality, breaks included</h3>
+                <p>Source quality, up to 1440p where the channel offers it and your browser can decode it. Ad breaks are covered in full quality too.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7Z"/></svg></div>
@@ -234,12 +234,12 @@ footer a:hover { color: var(--text); }
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
                 <h3>Nothing leaves your browser</h3>
-                <p>No account with us, no tracking. Your Twitch sign-in goes to Twitch's own API for the ad-free stream and nowhere else.</p>
+                <p>No account with us, no tracking. If you are signed in to Twitch, your sign-in goes to Twitch's own API and nowhere else.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg></div>
                 <h3>Fails safe</h3>
-                <p>If the ad-free stream can't be had, Twitch plays as usual instead of breaking.</p>
+                <p>If Twitch's servers don't answer, the stream plays as usual instead of breaking.</p>
             </div>
             <div class="card">
                 <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
@@ -265,7 +265,7 @@ footer a:hover { color: var(--text); }
             <div class="arrow" aria-hidden="true">&rarr;</div>
             <div class="node"><b>Extension</b>spots an ad break in it</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
-            <div class="node"><b>Twitch</b>returns the live feed for the break</div>
+            <div class="node"><b>Twitch</b>returns the stream without the ad</div>
             <div class="arrow" aria-hidden="true">&rarr;</div>
             <div class="node"><b>Your player</b>plays on, then loads video from Twitch</div>
         </div>
@@ -276,10 +276,10 @@ footer a:hover { color: var(--text); }
     <div class="wrap">
         <p class="eyebrow">Get started</p>
         <h2>Ready in under a minute.</h2>
-        <p class="section-lead">There is nothing to set up. You only need to be signed in to Twitch.</p>
+        <p class="section-lead">There is nothing to set up.</p>
         <ol class="steps">
             <li><h3>Install the extension</h3><p>Pick your browser below.</p></li>
-            <li><h3>Sign in to Twitch and reload your tabs</h3><p>Turn other Twitch ad blockers off first, they get in each other's way.</p></li>
+            <li><h3>Reload your Twitch tabs</h3><p>Turn other Twitch ad blockers off first, they get in each other's way.</p></li>
             <li><h3>Check the popup</h3><p>The status card says <b>Active</b> when everything works.</p></li>
         </ol>
         <div class="install" style="margin-top: 30px">
@@ -314,11 +314,19 @@ footer a:hover { color: var(--text); }
         </details>
         <details>
             <summary>What does the extension send?</summary>
-            <div><p>Nothing to us. It talks to Twitch only: during an ad break it asks Twitch's own API for the ad-free stream, using your Twitch sign-in, and nowhere else. See the <a href="https://github.com/muleyo/VideoAdBlockForTwitch/blob/HEAD/PRIVACY.md">privacy policy</a>.</p></div>
+            <div><p>Nothing to us. It talks to Twitch only: during an ad break it asks Twitch's own API for the stream without the ad, with your Twitch sign-in if you have one. See the <a href="https://github.com/muleyo/VideoAdBlockForTwitch/blob/HEAD/PRIVACY.md">privacy policy</a>.</p></div>
         </details>
         <details>
             <summary>Do I have to be signed in?</summary>
-            <div><p>Yes. Twitch only keeps the picture-by-picture feed free of ads for signed-in viewers. Signed out, the ad plays as it would without the extension, and the popup asks you to sign in.</p></div>
+            <div><p>No. It works the same signed in or signed out.</p></div>
+        </details>
+        <details>
+            <summary>Why does the stream jump back a little when a break starts?</summary>
+            <div><p>That is rare. If Twitch has the ad on every live version of the stream for a moment, the extension plays the recording Twitch makes of the running broadcast, which is some seconds behind. After the break the player goes back to live.</p></div>
+        </details>
+        <details>
+            <summary>Why do I see a still picture when I open a channel?</summary>
+            <div><p>Twitch counts how many streams are opened from one internet address, and after about 250 it starts every new one with an ad. If the channel has no recording to show instead, the extension puts a picture of the stream over the ad and mutes it, usually for half a minute. Turn other Twitch ad blockers off, they open streams too. It passes by itself, and a new address (often a router restart) helps at once.</p></div>
         </details>
         <details>
             <summary>What is the optional Turbo server?</summary>
@@ -330,11 +338,11 @@ footer a:hover { color: var(--text); }
         </details>
         <details>
             <summary>It doesn't seem to work, what now?</summary>
-            <div><p>Open the popup and read the status card. Make sure you are signed in to Twitch, turn other Twitch ad blockers off, then reload your Twitch tabs. On Firefox, check that the add-on may access the twitch.tv sites in <code>about:addons</code>. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#troubleshooting">troubleshooting table</a> lists more, or ask on <a href="https://discord.gg/cmH7WYUxkq">Discord</a>.</p></div>
+            <div><p>Open the popup and read the status card. Turn other Twitch ad blockers off, then reload your Twitch tabs. On Firefox, check that the add-on may access the twitch.tv sites in <code>about:addons</code>. The <a href="https://github.com/muleyo/VideoAdBlockForTwitch#troubleshooting">troubleshooting table</a> lists more, or ask on <a href="https://discord.gg/cmH7WYUxkq">Discord</a>.</p></div>
         </details>
         <details>
             <summary>Why not block the ads in the page like other blockers?</summary>
-            <div><p>Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. Twitch Adblock instead swaps the break for the same broadcast's picture-by-picture feed, which stays clean, so the picture carries on (at 360p) during the break.</p></div>
+            <div><p>The ad is part of the video, so there is nothing in the page to block. Blockers that cut it out leave a black screen until the ad is over. Twitch Adblock puts the same stream from another Twitch session in its place, so the picture carries on during the break.</p></div>
         </details>
     </div>
 </section>

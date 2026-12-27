@@ -24,9 +24,9 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
-Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. It runs in the page next to Twitch's player: when a playlist has an ad in it, the extension swaps the break for the same broadcast's ad-free 360p feed (the stream Twitch serves for picture-by-picture). The video itself still comes straight from Twitch, and no server is needed.
+Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. It runs in the page next to Twitch's player: when a playlist has an ad in it, the extension swaps the break for the same broadcast from another Twitch session that has no ad, in full quality where there is one. The video itself still comes straight from Twitch, and no server is needed.
 
-In our tests, Twitch now puts the same ad on every backup stream during a break. Blockers that swap to a "clean" stream end up on a black screen until the ad is over. The picture-by-picture feed of a signed-in session stays clean, so playback carries on, at 360p for the length of the break, and goes back to full quality afterwards. **You have to be signed in to Twitch** for this: signed out, the ad plays as it would without the extension.
+One extra session, opened when the break starts, usually stays without ads until the break is over. You stay live and in full quality, signed in or not. If that one gets the ad, the extension tries other kinds and takes the best one that is clean.
 
 <p align="center">
   <img src="assets/popup.png" alt="The extension popup: active, paused and server unreachable" width="100%">
@@ -41,14 +41,16 @@ sequenceDiagram
     participant T as Twitch
     P->>T: playlist request
     T-->>E: playlist (with an ad, during a break)
-    E->>T: during a break: fetch the live 360p picture-by-picture playlist (your login)
-    T-->>E: playlist without the ad
+    E->>T: during a break: ask for other sessions of the same stream
+    T-->>E: playlists, the best one without the ad is used
     E-->>P: playlist with the break replaced
     P->>T: download video segments directly
 ```
 
 - Twitch's player fetches its playlists in a web worker. The extension adds a few lines to that worker, so it can look at each playlist before the player does. Playlists without an ad pass through untouched.
-- When a playlist has an ad, the extension asks Twitch for a picture-by-picture session of your own account (your sign-in goes to Twitch's own API for this, nowhere else) and puts the live segments of the break in its place. The player sees one continuous stream.
+- When a playlist has an ad, the extension asks Twitch for other sessions of the same stream, the way its Android and PlayStation apps or an embedded player would, and puts their segments in place of the ad. If you are signed in, your sign-in goes to Twitch's own API for some of them, and nowhere else. Twitch numbers the segments of a broadcast, so the extension knows which ones your player already has: nothing is played twice, nothing is skipped.
+- Should every session have the ad for a moment, the recording Twitch makes of the running broadcast takes its place. Afterwards the player moves on to the live edge.
+- Twitch counts how many sessions are opened from one internet address. After about 250 it starts every new one with an ad, for an hour or more. The extension opens as few as it can, normally one per break. If your address is over that and the channel has no public recording, the player shows a still picture of the stream, muted, while the ad runs.
 - The extension talks to Twitch only. There is no server in between, and no account other than yours.
 - If Twitch already serves you without ads (Turbo, or a subscription to a channel that gives subscribers an ad-free stream), there is nothing to swap and the extension does nothing.
 - The extension's static rules also block a few ad and tracker domains.
@@ -57,8 +59,8 @@ sequenceDiagram
 ## Quick start
 
 1. **Install the extension** from the [Chrome Web Store](https://chromewebstore.google.com/detail/twitch-adblock/jddamdboodkcdohnjipaidbfcfjgpjho) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/twitch-adblock/).
-2. **Sign in to Twitch** and reload your Twitch tabs. There is nothing to set up.
-3. Check the popup. The status card says Active, or asks you to sign in.
+2. **Reload your Twitch tabs.** There is nothing to set up.
+3. Check the popup. The status card says Active.
 
 ## Install the extension
 
@@ -100,7 +102,7 @@ Setup steps, all settings, endpoints and troubleshooting are in the **[server do
 
 ## Privacy and security
 
-- With no server set, the extension only talks to Twitch. It reads the sign-in cookie of twitch.tv the way Twitch's own page does, and uses it for one request to Twitch's API: the picture-by-picture session. It never sends it anywhere else. See [PRIVACY.md](PRIVACY.md).
+- With no server set, the extension only talks to Twitch. It reads the sign-in cookie of twitch.tv the way Twitch's own page does, and uses it to ask Twitch's API for the sessions it swaps in. It never sends it anywhere else. See [PRIVACY.md](PRIVACY.md).
 - If you enter a Turbo server, the extension sends it the channel name you open, and your IP address. It sends no login, cookies or page content.
 - The extension counts ads locally: the page tells it how many breaks were swapped, and the totals stay in your browser's extension storage. They are never sent anywhere, and the popup can reset them.
 - A Turbo server writes no logs and keeps everything in memory. More in the [server documentation](server/README.md#security-and-privacy).
@@ -110,8 +112,9 @@ Setup steps, all settings, endpoints and troubleshooting are in the **[server do
 
 | Problem | Likely cause |
 | --- | --- |
-| The popup says "Sign in to Twitch" | Ads can only be swapped out while you are signed in. Sign in on twitch.tv and reload the tab. |
-| Ads still show | You are signed out, another extension is interfering (turn other Twitch ad blockers off), the popup says Paused, or Twitch changed how it serves ads. The ad swap leaves audio-only players alone: they keep Twitch's playlist, ad included. During a break the picture is 360p, whatever quality you picked. |
+| Ads still show | Another extension is interfering (turn other Twitch ad blockers off), the popup says Paused, the tab was open before the extension was installed or updated (reload it), or Twitch changed how it serves ads. |
+| A still picture with "Blocking ads..." for about half a minute when a channel is opened | Too many streams were opened from your internet address, so Twitch starts all of them with an ad. Turn other Twitch ad blockers off, they open sessions too. It passes by itself; a new address (often a router restart) helps at once. |
+| The stream repeats the last seconds when a break starts | For a moment every live session had the ad, so the recording of the broadcast took over. It runs some seconds behind; after the break the player goes back to live. |
 | Ads still show in Firefox | In `about:addons`, open Twitch Adblock, then Permissions, and allow access to the `twitch.tv` sites. Also check that the add-on may run in private windows if you use one, then reload the Twitch tab. |
 | "Blocking ads..." shows but the picture freezes | Pause and play again, and tell us the channel and time on Discord or in an issue. To see what the extension does, run `localStorage.setItem('ttv-adblock-debug', '1')` in the console of a Twitch tab and reload. |
 | The popup says "Turbo server unreachable" | Only if you set a Turbo server: it is not running or the address is wrong. Open `<address>/health`, it should say `ok`. Ads are swapped in your browser meanwhile. |
