@@ -1,5 +1,5 @@
 {
-    "description": "Plays Twitch streams without ad breaks: each break is swapped for the live stream in 360p, right in your browser.",
+    "description": "Plays Twitch streams without ad breaks: each break is swapped for the same stream without the ad, right in your browser.",
     "manifest_version": 3,
     "name": "Twitch Adblock",
     "version": "0.0.0",

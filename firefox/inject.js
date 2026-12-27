@@ -7,12 +7,82 @@
     if (typeof ttvAdblockSwapLib !== 'function' || typeof ttvAdblockWorkerHook !== 'function') return;
 
     const CHANNEL = 'ttv-adblock';
+    // every Twitch tab hears the channel: what a worker says is only for the page it belongs to
+    const page = crypto.randomUUID();
     let enabled = true;
+    let bus;
     try {
-        // the extension's other scripts tell the page when the switch in the popup changes
-        new BroadcastChannel(CHANNEL).onmessage = (e) => { if (e.data && e.data.k === 'cfg') enabled = e.data.enabled !== false; };
+        bus = new BroadcastChannel(CHANNEL);
+        bus.onmessage = (e) => {
+            const m = e.data;
+            if (!m) return;
+            // the extension's other scripts tell the page when the switch in the popup changes
+            if (m.k === 'cfg') enabled = m.enabled !== false;
+            else if (m.page !== page) return;
+            else if (m.k === 'loaded?') bus.postMessage({ k: 'loaded', page, s: loaded(player()) });
+            else if (m.k === 'live') setTimeout(catchUp, SETTLE_MS);
+            else if (m.k === 'ad') veil(m.channel);
+        };
     } catch {
         return;
+    }
+
+    const player = () => [...document.querySelectorAll('video')].reduce((a, b) => (a && a.clientWidth >= b.clientWidth ? a : b), null);
+    const loaded = (v) => (v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : null);
+
+    // After the recording: skip ahead in the buffer. Not by restarting the player, that can leave sound and picture apart.
+    const SETTLE_MS = 4000; // the first live segments are loaded by then
+    const LAG = 8;
+    const KEEP = 3;
+    function catchUp() {
+        const video = player();
+        // Firefox stands still for seconds after a jump in a hidden tab, so those stay a little behind
+        if (document.hidden || !video || video.paused || !(loaded(video) > LAG)) return;
+        video.currentTime += loaded(video) - KEEP;
+    }
+
+    // An ad that nothing could replace plays on under a still of the stream, muted: a player that gets nothing at all breaks.
+    const AD_LABEL = '[data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]';
+    const AD_GONE_MS = 8000; // no word of the ad for this long: it is over, or never came on screen
+    let still = null;
+    let adAt = 0;
+    let ticks = 0;
+    let unmute = null;
+    function lift() {
+        clearInterval(ticks);
+        ticks = 0;
+        still?.remove();
+        still = null;
+        if (unmute) unmute.muted = false;
+        unmute = null;
+    }
+    function veil(channel) {
+        adAt = Date.now();
+        if (ticks) return;
+        let shown = false;
+        ticks = setInterval(() => {
+            const video = player();
+            const label = !!document.querySelector(AD_LABEL);
+            if (!video || !enabled || (!label && (shown || Date.now() - adAt > AD_GONE_MS))) { lift(); return; }
+            if (!still) {
+                still = document.createElement('canvas');
+                // Twitch's current preview of the stream, seen while there is no picture of our own to show
+                const preview = `https://static-cdn.jtvnw.net/previews-ttv/live_user_${encodeURIComponent(channel)}-1280x720.jpg?t=${Date.now()}`;
+                still.style.cssText = `position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000 url("${preview}") center/contain no-repeat;pointer-events:none;`;
+            }
+            // nothing played yet: the stream starts with the ad, and the label comes a moment after its picture
+            const start = video.currentTime < 3 && !still.dataset.drawn;
+            if (!label && !start) {
+                still.width = video.videoWidth;
+                still.height = video.videoHeight;
+                still.getContext('2d').drawImage(video, 0, 0);
+                still.dataset.drawn = '1';
+                return;
+            }
+            shown ||= label;
+            if (still.previousSibling !== video) video.after(still);
+            if (!video.muted) { video.muted = true; unmute = video; }
+        }, 150);
     }
 
     // the viewer's own login, read the way Twitch's page reads it; the hook sends it to Twitch's API and nowhere else
@@ -39,7 +109,7 @@
                     xhr.send();
                     const source = xhr.responseText;
                     if (xhr.status === 200 && source.length < 5000 && /importScripts\s*\(/.test(source)) {
-                        const prelude = '(' + ttvAdblockWorkerHook + ')(self,(' + ttvAdblockSwapLib + ')(),' + JSON.stringify({ channel: CHANNEL, enabled, auth: authToken(), debug: localStorage.getItem('ttv-adblock-debug') === '1' }) + ');\n';
+                        const prelude = '(' + ttvAdblockWorkerHook + ')(self,(' + ttvAdblockSwapLib + ')(),' + JSON.stringify({ channel: CHANNEL, page, enabled, auth: authToken(), debug: localStorage.getItem('ttv-adblock-debug') === '1' }) + ');\n';
                         target = URL.createObjectURL(new Blob([prelude, source], { type: 'text/javascript' }));
                     }
                 }

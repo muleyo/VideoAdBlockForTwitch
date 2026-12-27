@@ -49,7 +49,7 @@ async function serverUp(server) {
 }
 
 // Channels the viewer is subscribed to (the page tells us), kept so their usher request goes to Twitch untouched.
-// Subscribers of ad-free channels see no ads there, so the 360p swap would only lower their quality.
+// Subscribers of ad-free channels see no ads there, a server would gain them nothing.
 const SKIP_ID = 2000;
 const SKIP_MAX = 100;
 const CHANNEL_RE = /^[a-z0-9_]{1,25}$/;

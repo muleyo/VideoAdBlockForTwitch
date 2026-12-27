@@ -2,171 +2,292 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { parseMedia, blockAds } = createRequire(import.meta.url)('../chrome/swaplib.js')();
+const { parseMedia, parseArchive, parseMaster, pickVariant, hasAd, liveTail, Timeline, dropAnnouncement } = createRequire(import.meta.url)('../chrome/swaplib.js')();
 
+const T0 = Date.parse('2026-12-27T01:08:13.729Z');
 const iso = (ms) => new Date(ms).toISOString();
-const T0 = Date.parse('2026-12-15T22:21:00.000Z');
 
-// seg: [startOffsetMs, durationSec, title]
-function playlist(mediaSeq, segs, { ranges = [], prefetch = 0, tag = 'a' } = {}) {
-    const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${mediaSeq}`, `#EXT-X-TWITCH-LIVE-SEQUENCE:${mediaSeq}`, '#EXT-X-TWITCH-ELAPSED-SECS:1000.000', '#EXT-X-TWITCH-TOTAL-SECS:1030.000',
+// parts: ['L', firstLiveNumber, count] or ['A', count]; the clock runs off by 235 ms with every ad, as it does on Twitch
+function playlist(mediaSeq, parts, { tag = 'site', prefetch = 0, marked = true, title = 'Amazon|2474283100495.0', map = '' } = {}) {
+    const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${mediaSeq}`, '#EXT-X-TWITCH-ELAPSED-SECS:1000.000', '#EXT-X-TWITCH-TOTAL-SECS:1030.000',
         `#EXT-X-DATERANGE:ID="playlist-session-1",CLASS="twitch-session",START-DATE="${iso(T0)}",END-ON-NEXT=YES`];
-    for (const r of ranges) lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-${r}",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + r)}",DURATION=20.321`);
-    let prevAd = false;
-    segs.forEach(([off, dur, title], i) => {
-        const ad = title !== 'live';
-        if (ad !== prevAd && (ad || i > 0)) lines.push('#EXT-X-DISCONTINUITY');
-        prevAd = ad;
-        lines.push(`#EXT-X-PROGRAM-DATE-TIME:${iso(T0 + off)}`, `#EXTINF:${dur.toFixed(3)},${title}`, `https://seg.test.hls.ttvnw.net/${tag}/${off}.ts`);
+    let ms = T0;
+    parts.forEach(([kind, a, b], pi) => {
+        if (kind === 'A') {
+            if (marked) lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-${ms}",CLASS="twitch-stitched-ad",START-DATE="${iso(ms)}",DURATION=30.235`);
+            lines.push('#EXT-X-DISCONTINUITY');
+            for (let i = 0; i < a; i++, ms += 2000) lines.push(`#EXT-X-PROGRAM-DATE-TIME:${iso(ms)}`, `#EXTINF:2.000,${title}`, `https://seg.test.hls.ttvnw.net/ad/${ms}.ts`);
+            ms += 235;
+        } else {
+            if (pi > 0) lines.push('#EXT-X-DISCONTINUITY');
+            lines.push(`#EXT-X-TWITCH-LIVE-SEQUENCE:${a}`);
+            if (map) lines.push(map);
+            for (let i = 0; i < b; i++, ms += 2000) lines.push(`#EXT-X-PROGRAM-DATE-TIME:${iso(ms)}`, '#EXTINF:2.000,live', `https://seg.test.hls.ttvnw.net/${tag}/${a + i}.ts`);
+        }
     });
     for (let i = 0; i < prefetch; i++) lines.push(`#EXT-X-TWITCH-PREFETCH:https://seg.test.hls.ttvnw.net/${tag}/prefetch${i}.ts`);
     return lines.join('\n') + '\n';
 }
-const regular = (from, count, title = 'live', dur = 2) => Array.from({ length: count }, (_, i) => [from + i * dur * 1000, dur, title]);
-const seqs = (text) => { const p = parseMedia(text); return p.segments.map((_, i) => p.mediaSeq + i); };
-const contiguous = (text) => seqs(text).every((n, i, a) => i === 0 || n === a[i - 1] + 1);
+const P = (...args) => parseMedia(playlist(...args));
+const nameOf = (url) => url.split('/').slice(-2).join('/');
+// what the player has after a poll: number -> file
+function take(player, text) {
+    const p = parseMedia(text);
+    p.segments.forEach((s, i) => {
+        const n = p.mediaSeq + i;
+        if (player.has(n)) assert.equal(player.get(n), nameOf(s.url), `number ${n} keeps its file`);
+        player.set(n, nameOf(s.url));
+    });
+    return p;
+}
+const archive = (count, { pdt = false, map = false } = {}) => ['#EXTM3U', '#EXT-X-TARGETDURATION:10', ...(map ? ['#EXT-X-MAP:URI="init-0.mp4"'] : []), '#EXT-X-MEDIA-SEQUENCE:0', `#EXT-X-TWITCH-TOTAL-SECS:${count * 10}.000`,
+    ...Array.from({ length: count }, (_, i) => (pdt ? `#EXT-X-PROGRAM-DATE-TIME:${iso(T0 + i * 10000)}\n` : '') + `#EXTINF:10.000,\n${i}.ts`)].join('\n') + '\n';
 
-test('a playlist without ads is left exactly as it came while nothing was swapped', () => {
-    const site = parseMedia(playlist(100, regular(0, 12)));
-    assert.equal(blockAds({}, site, null), null);
+test('every live segment knows its number in the broadcast, before and after an ad', () => {
+    const p = P(500, [['L', 500, 3], ['A', 4], ['L', 520, 2]]);
+    assert.deepEqual(p.segments.map((s) => s.live), [500, 501, 502, null, null, null, null, 520, 521]);
+    assert.equal(p.segments.filter((s) => s.ad).length, 4);
+    assert.deepEqual(liveTail(p).map((s) => s.live), [520, 521]);
 });
 
-test('an ad in the middle of a regular stream is replaced by the live stream, numbers run on, no ad markers left', () => {
-    // 8 live segments, then 10 ad segments (20 s), as captured on gaules
-    const siteText = playlist(68514, [...regular(0, 8), ...regular(16000, 7, 'Amazon|587')], { ranges: [16000] });
-    const pbpText = playlist(68514, regular(0, 15), { tag: 'pbp', prefetch: 2 });
-    const state = {};
-    const out = blockAds(state, parseMedia(siteText), parseMedia(pbpText));
-    assert.ok(out, 'swapped');
-    assert.ok(!/Amazon|stitched-ad|quartile/.test(out.text), 'no ad left in what is served');
-    assert.ok(contiguous(out.text));
-    const p = parseMedia(out.text);
-    assert.equal(p.segments.length, 15, 'the whole stretch is there');
-    assert.ok(p.segments.slice(0, 8).every((s) => s.url.includes('/a/')), 'what was live stays the account\'s stream');
-    assert.ok(p.segments.slice(8).every((s) => s.url.includes('/pbp/')), 'the break is the live stream');
-    assert.equal(p.segments[8].disc, true, 'a discontinuity where the picture changes');
-    assert.equal(p.segments[0].disc, false);
-    assert.equal(p.mediaSeq, 68514, 'continues the numbers the player already has');
-    assert.equal(p.prefetch.length, 2, 'the live stream\'s prefetch hints go along');
-    assert.deepEqual(out.ads.map((a) => a.dur), [20.321]);
+test('an ad is recognised with and without a break marker, a rerun\'s own segment titles are not ads', () => {
+    assert.ok(hasAd(P(0, [['A', 3]], { marked: false })));
+    assert.ok(hasAd(P(0, [['A', 3]], { title: 'slate' })));
+    const rerun = parseMedia(playlist(0, [['L', 10, 5]]).replaceAll(',live', ',My old broadcast'));
+    assert.ok(!hasAd(rerun));
 });
 
-test('later polls of the same break keep the same numbers for the same segments', () => {
-    const state = {};
-    const poll = (siteSegs, pbpSegs, seq) => blockAds(state, parseMedia(playlist(seq, siteSegs, { ranges: [16000] })), parseMedia(playlist(seq, pbpSegs, { tag: 'pbp' })));
-    const first = poll([...regular(0, 8), ...regular(16000, 5, 'Amazon|587')], regular(0, 13), 500);
-    const second = poll([...regular(4000, 6), ...regular(16000, 9, 'Amazon|587')], regular(4000, 15), 502);
-    const a = parseMedia(first.text);
-    const b = parseMedia(second.text);
-    const byTime = (p) => new Map(p.segments.map((s, i) => [s.pdtRaw, p.mediaSeq + i]));
-    const ma = byTime(a);
-    for (const [t, n] of byTime(b)) if (ma.has(t)) assert.equal(n, ma.get(t), 'segment at ' + t);
-    assert.ok(contiguous(second.text));
+test('of an announced ad nothing gets through, its prefetched pieces included', () => {
+    const plain = playlist(500, [['L', 500, 14]], { prefetch: 1 }); // the last live segment is still to come, then the ad's first two
+    const announced = plain + `#EXT-X-DATERANGE:ID="stitched-ad-1-30235000000",CLASS="twitch-stitched-ad",START-DATE="${iso(T0)}",DURATION=30.235\n` +
+        `#EXT-X-DATERANGE:ID="source-1",CLASS="twitch-stream-source",START-DATE="${iso(T0)}",END-ON-NEXT=YES,X-TV-TWITCH-STREAM-SOURCE="Amazon|2474283100495.0"\n` +
+        `#EXT-X-DATERANGE:ID="quartile-1-0",CLASS="twitch-ad-quartile",START-DATE="${iso(T0)}",DURATION=2.000,X-TV-TWITCH-AD-QUARTILE="0"\n#EXT-X-DISCONTINUITY\n` +
+        '#EXT-X-TWITCH-PREFETCH:https://seg.test.hls.ttvnw.net/ad/1.ts\n#EXT-X-TWITCH-PREFETCH:https://seg.test.hls.ttvnw.net/ad/2.ts\n';
+    const p = parseMedia(announced);
+    assert.ok(p.announced && !hasAd(p));
+    assert.deepEqual(p.prefetch.map((l) => l.split('/').pop()), ['prefetch0.ts']);
+    assert.equal(dropAnnouncement(announced), plain);
+    // back from an ad the prefetched ones are live again
+    assert.equal(P(500, [['A', 5], ['L', 500, 3]], { prefetch: 2 }).prefetch.length, 2);
 });
 
-test('a segment keeps the URL it was first served under when Twitch re-signs the live stream\'s URLs', () => {
-    const state = {};
-    const poll = (pbpTag, siteSegs, pbpSegs, seq) => blockAds(state, parseMedia(playlist(seq, siteSegs, { ranges: [16000] })), parseMedia(playlist(seq, pbpSegs, { tag: pbpTag })));
-    const first = poll('pbp1', [...regular(0, 8), ...regular(16000, 5, 'Amazon|587')], regular(0, 13), 500);
-    const second = poll('pbp2', [...regular(2000, 7), ...regular(16000, 8, 'Amazon|587')], regular(2000, 14), 501);
-    const urls = (text) => { const p = parseMedia(text); return new Map(p.segments.map((s, i) => [p.mediaSeq + i, s.url])); };
-    const ua = urls(first.text);
-    let shared = 0;
-    for (const [n, u] of urls(second.text)) if (ua.has(n)) { shared++; assert.equal(u, ua.get(n), 'segment ' + n); }
-    assert.ok(shared > 5, 'the polls overlap');
-    assert.ok([...urls(second.text).values()].some((u) => u.includes('/pbp2/')), 'new segments come under the new URLs');
+test('the announcement of an ad is taken out, the rest of the playlist stays', () => {
+    const plain = playlist(100, [['L', 100, 5]]);
+    const line = '#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="2026-12-27T01:08:23.729Z",DURATION=30.235\n';
+    const announced = plain.replace('#EXT-X-TWITCH-LIVE-SEQUENCE', line + '#EXT-X-TWITCH-LIVE-SEQUENCE');
+    assert.ok(parseMedia(announced).announced);
+    assert.equal(dropAnnouncement(announced), plain);
 });
 
-test('after the break the account\'s live segments continue the numbers and are served numbered', () => {
-    const state = {};
-    blockAds(state, parseMedia(playlist(500, [...regular(0, 8), ...regular(16000, 7, 'Amazon|1')], { ranges: [16000] })), parseMedia(playlist(500, regular(0, 15), { tag: 'pbp' })));
-    // the break is over: ad segments in the middle, live again at the end
-    const site = playlist(500, [...regular(4000, 6), ...regular(16000, 5, 'Amazon|1'), ...regular(26000, 6)], { ranges: [16000] });
-    const pbp = playlist(502, regular(4000, 15), { tag: 'pbp' });
-    const mid = blockAds(state, parseMedia(site), parseMedia(pbp));
-    assert.ok(contiguous(mid.text));
-    // and now a plain live playlist, no ad in it
-    const live = playlist(520, regular(28000, 12));
-    const after = blockAds(state, parseMedia(live), null);
-    assert.ok(after, 'still renumbered once the stream has been swapped');
-    assert.ok(contiguous(after.text));
-    const known = parseMedia(mid.text);
-    const lastKnown = known.mediaSeq + known.segments.length - 1;
-    const p = parseMedia(after.text);
-    const overlap = p.segments.findIndex((s) => known.segments.some((k) => k.pdtRaw === s.pdtRaw));
-    if (overlap >= 0) assert.equal(p.mediaSeq + overlap, known.mediaSeq + known.segments.findIndex((k) => k.pdtRaw === p.segments[overlap].pdtRaw));
-    assert.ok(p.mediaSeq + p.segments.length - 1 > lastKnown, 'new segments get new numbers');
+test('a mid-roll covered by a session of the same quality: same numbers, same files, no cut for the player', () => {
+    const t = new Timeline();
+    const player = new Map();
+    t.note(take(player, playlist(500, [['L', 500, 15]])));
+    // the ad starts after 517; the other session goes on
+    const site = P(503, [['L', 503, 15], ['A', 2]]);
+    t.add(0, site.segments.filter((s) => s.live !== null), '1080');
+    t.add(0, P(505, [['L', 505, 15]], { tag: 'other' }).segments, '1080');
+    const p = take(player, t.render(0, site));
+    assert.ok(!hasAd(p) && !p.announced);
+    assert.equal(player.get(517), 'site/517.ts');
+    assert.equal(player.get(518), 'other/518.ts');
+    assert.ok(p.segments.every((s) => !s.disc), 'one picture all the way');
 });
 
-test('a preroll at the start of a session (the playlist is only ad, numbered from 0) is covered by the live stream', () => {
-    const siteText = playlist(0, regular(6907, 10, 'Amazon|580', 2.002), { ranges: [6907] });
-    const pbpText = playlist(63865, [[0, 1.434, 'live'], [1434, 2, 'live'], [3434, 2, 'live'], [5434, 2.066, 'live'], [7500, 2, 'live'], [9500, 2, 'live'], [11500, 1.917, 'live'], [13417, 2.817, 'live'], [16234, 1.283, 'live'], [17517, 2, 'live'], [19517, 1.167, 'live']], { tag: 'pbp' });
-    const out = blockAds({}, parseMedia(siteText), parseMedia(pbpText));
-    assert.ok(out);
-    assert.ok(contiguous(out.text));
-    const p = parseMedia(out.text);
-    assert.ok(p.segments.every((s) => s.url.includes('/pbp/')));
-    assert.ok(Date.parse(p.segments[0].pdtRaw) + p.segments[0].dur * 1000 > T0 + 6907, 'starts where the ad would have');
-    assert.ok(!/Amazon/.test(out.text));
+test('back on the player\'s own stream after the ad, nothing is played twice although its clock is off', () => {
+    const t = new Timeline();
+    const player = new Map();
+    t.note(take(player, playlist(500, [['L', 500, 15]])));
+    let site = P(503, [['L', 503, 12], ['A', 3]]);
+    t.add(0, site.segments.filter((s) => s.live !== null), '1080');
+    t.add(0, P(505, [['L', 505, 15]], { tag: 'other' }).segments, '1080');
+    take(player, t.render(0, site));
+    // 16 ad segments later: live again from 531 on, while the other session has been played up to 532
+    t.add(0, P(519, [['L', 519, 14]], { tag: 'other' }).segments, '1080');
+    take(player, t.render(0, site));
+    site = P(515, [['A', 16], ['L', 531, 4]]);
+    t.add(0, liveTail(site), '1080');
+    const p = take(player, t.render(0, site));
+    assert.equal(p.segments.at(-1).live, 534);
+    const files = [...player].sort((a, b) => a[0] - b[0]).map(([, f]) => Number(f.match(/(\d+)/)[1]));
+    assert.deepEqual(files, Array.from({ length: files.length }, (_, i) => 500 + i), 'every segment once, in order');
 });
 
-test('a preroll that went out as ad first and is swapped later runs on from the numbers the player already has, after a discontinuity', () => {
-    const state = {};
-    const first = playlist(0, regular(0, 3, 'Amazon|1'), { tag: 'ad1' });
-    assert.equal(blockAds(state, parseMedia(first), null), null, 'live stream not ready: the ad goes out as it is');
-    const out = blockAds(state, parseMedia(playlist(0, regular(0, 5, 'Amazon|1'), { tag: 'ad1' })), parseMedia(playlist(900, regular(0, 8), { tag: 'pbp' })));
-    assert.ok(out && out.swapped);
-    assert.ok(parseMedia(out.text).mediaSeq >= 3, 'numbers 0-2 were sent as ad already');
-    assert.ok(contiguous(out.text));
-    const lines = out.text.split('\n');
-    const firstSeg = lines.findIndex((l) => l.startsWith('https://'));
-    assert.ok(lines.slice(0, firstSeg).includes('#EXT-X-DISCONTINUITY'), 'the player is told the timeline changed');
-    // later polls keep the tag for as long as that segment is in the playlist
-    const again = blockAds(state, parseMedia(playlist(0, regular(0, 6, 'Amazon|1'), { tag: 'ad1' })), parseMedia(playlist(900, regular(0, 9), { tag: 'pbp' })));
-    assert.ok(again.text.includes('#EXT-X-DISCONTINUITY'));
-    assert.equal(parseMedia(again.text).mediaSeq, parseMedia(out.text).mediaSeq, 'same numbers for the same segments');
-    // once it has scrolled out, the tag is gone with it
-    const later = blockAds(state, parseMedia(playlist(0, regular(0, 8, 'Amazon|1'), { tag: 'ad1' })), parseMedia(playlist(901, regular(4000, 8), { tag: 'pbp' })));
-    assert.ok(!later.text.includes('#EXT-X-DISCONTINUITY'));
+test('a different picture is marked with a discontinuity on the way in and out', () => {
+    const t = new Timeline();
+    t.note(P(500, [['L', 500, 15]]));
+    const site = P(500, [['L', 500, 15], ['A', 1]]);
+    t.add(0, site.segments.filter((s) => s.live !== null), '1080');
+    t.add(0, P(501, [['L', 501, 17]], { tag: 'mini' }).segments, '360');
+    t.add(0, P(517, [['L', 517, 4]]).segments, '1080');
+    const p = parseMedia(t.render(0, site));
+    assert.deepEqual(p.segments.filter((s) => s.disc).map((s) => nameOf(s.url)), ['mini/515.ts', 'site/518.ts']);
 });
 
-test('a break the live stream has not caught up with yet is held back, never shown', () => {
-    const site = playlist(10, [...regular(0, 4), ...regular(8000, 4, 'Amazon|1')], { ranges: [8000] });
-    const behind = playlist(10, regular(-40000, 10), { tag: 'pbp' });
-    const out = blockAds({}, parseMedia(site), parseMedia(behind));
-    assert.ok(out);
-    assert.ok(!/Amazon|stitched-ad/.test(out.text));
-    assert.equal(parseMedia(out.text).segments.length, 4, 'only the live part before the break');
-    // when only ad is there, there is nothing else to serve
-    assert.equal(blockAds({}, parseMedia(playlist(0, regular(0, 6, 'Amazon|1'), { ranges: [0] })), parseMedia(behind)), null);
+test('an ad at the start: the stream starts on the other session under the broadcast\'s own numbers', () => {
+    const t = new Timeline();
+    t.add(0, P(900, [['L', 900, 15]], { tag: 'other', prefetch: 2 }).segments, '1080');
+    const p = parseMedia(t.render(0, P(0, [['A', 4]]), { prefetch: ['#EXT-X-TWITCH-PREFETCH:https://x.test/1.ts'] }));
+    assert.equal(p.mediaSeq, 900);
+    assert.equal(p.segments[0].live, 900);
+    assert.equal(p.prefetch.length, 1);
+    // the player's own session counts from 0, its ads included: the numbers stay the ones already given out
+    const site = P(17, [['L', 912, 15]]);
+    t.add(0, site.segments, '1080');
+    assert.equal(t.natural(0, site), false);
+    const after = parseMedia(t.render(0, site));
+    assert.equal(after.mediaSeq + after.segments.length - 1, 926);
 });
 
-test('an ad that is over and older than what the live stream keeps is left out, with a discontinuity where it was', () => {
-    // 5 ad segments, then 8 live ones; the live stream only goes back to the first live segment
-    const siteText = playlist(0, [...regular(0, 5, 'DCM|1'), ...regular(10000, 8, 'live')], { ranges: [0], tag: 'site' });
-    const pbpText = playlist(500, regular(10800, 10), { tag: 'pbp' });
-    const out = blockAds({}, parseMedia(siteText), parseMedia(pbpText));
-    assert.ok(out, 'not served as it is');
-    assert.ok(!/DCM|stitched-ad/.test(out.text));
-    assert.ok(contiguous(out.text));
-    const lines = out.text.split('\n');
-    const first = lines.findIndex((l) => l.includes('/site/10000.ts'));
-    assert.ok(lines.slice(0, first).includes('#EXT-X-DISCONTINUITY'));
+test('the recording: starts with two pieces, goes on without gaps, and live joins near the edge', () => {
+    const t = new Timeline();
+    const player = new Map();
+    t.note(take(player, playlist(500, [['L', 500, 15]])));
+    const site = P(503, [['L', 503, 12], ['A', 3]]);
+    const rec = (n) => parseArchive(archive(n), 'https://d1.cloudfront.net/abc/720p60/index-dvr.m3u8', '99');
+    t.addArchive(0, rec(300), 'rec');
+    let p = take(player, t.render(0, site));
+    assert.deepEqual([515, 516].map((n) => player.get(n)), ['720p60/298.ts', '720p60/299.ts']);
+    assert.ok(p.segments.at(-2).disc, 'the recording starts further back: a cut');
+    assert.equal(p.targetDuration, 6, 'the player keeps polling often enough to notice the end of the ad');
+    t.addArchive(0, rec(300), 'rec');
+    t.addArchive(0, rec(302), 'rec');
+    p = take(player, t.render(0, site));
+    assert.deepEqual([517, 518].map((n) => player.get(n)), ['720p60/300.ts', '720p60/301.ts']);
+    assert.ok(p.segments.slice(-3).every((s) => !s.disc));
+    t.add(0, P(560, [['L', 560, 15]]).segments, '1080');
+    p = take(player, t.render(0, site));
+    assert.deepEqual([519, 520, 521].map((n) => player.get(n)), ['site/572.ts', 'site/573.ts', 'site/574.ts']);
+    assert.ok(p.segments.at(-3).disc);
 });
 
-test('fMP4 streams: each stream\'s init segment is declared where its segments start, after the discontinuity', () => {
-    const map = (name) => `#EXT-X-MAP:URI="https://seg.test.hls.ttvnw.net/${name}.mp4"`;
-    // the init segment sits at the top of each playlist, as Twitch sends it
-    const siteText = playlist(10, [...regular(0, 6), ...regular(12000, 6, 'Amazon|1')], { ranges: [12000], tag: 'site' }).replace('#EXT-X-MEDIA-SEQUENCE:10', `#EXT-X-MEDIA-SEQUENCE:10\n${map('site-init')}`);
-    const pbpText = playlist(10, regular(0, 15), { tag: 'pbp' }).replace('#EXT-X-MEDIA-SEQUENCE:10', `#EXT-X-MEDIA-SEQUENCE:10\n${map('pbp-init')}`);
-    const out = blockAds({}, parseMedia(siteText), parseMedia(pbpText));
-    assert.ok(out);
-    const lines = out.text.split('\n');
-    const at = (needle) => lines.findIndex((l) => l.includes(needle));
-    assert.ok(at('site-init') >= 0 && at('site-init') < at('/site/0.ts'), 'the account\'s init segment comes first');
-    const firstPbp = at('/pbp/12000.ts');
-    const pbpInit = at('pbp-init');
-    assert.ok(pbpInit > at('/site/10000.ts') && pbpInit < firstPbp, 'the live stream\'s init segment sits before its first segment');
-    assert.equal(lines[pbpInit - 1], '#EXT-X-DISCONTINUITY', 'right after the discontinuity');
-    assert.equal(lines.filter((l) => l.startsWith('#EXT-X-MAP')).length, 2, 'declared once per stream');
+test('numbers the player used for prefetched segments are not given to anything else', () => {
+    const t = new Timeline();
+    t.note(P(500, [['L', 500, 15]], { prefetch: 2 })); // 515 and 516 may be loaded already
+    const site = P(501, [['L', 501, 14], ['A', 1]]);
+    t.addArchive(0, parseArchive(archive(300), 'https://d1.cloudfront.net/abc/c/index-dvr.m3u8', '99'), 'rec');
+    const p = parseMedia(t.render(0, site));
+    assert.equal(p.mediaSeq, 517, 'the recording starts behind them');
+    assert.ok(p.segments[0].disc);
+    // the next segments of the broadcast are what was prefetched: they keep their numbers
+    const u = new Timeline();
+    u.note(P(500, [['L', 500, 15]], { prefetch: 2 }));
+    u.add(0, site.segments.filter((s) => s.live !== null), '1080');
+    u.add(0, P(503, [['L', 503, 15]], { tag: 'other' }).segments, '1080');
+    const q = parseMedia(u.render(0, site));
+    assert.equal(q.mediaSeq + q.segments.length - 1, 517);
+    assert.ok(q.segments.every((s) => !s.disc));
+});
+
+test('a player that is behind already is not sent back again: the recording goes on about where its video ends', () => {
+    const rec = (n) => parseArchive(archive(n), 'https://d1.cloudfront.net/abc/c/index-dvr.m3u8', '99');
+    const start = () => {
+        const t = new Timeline();
+        t.note(P(500, [['L', 500, 15]])); // 1000 s to 1030 s of the broadcast
+        return t;
+    };
+    const site = P(501, [['L', 501, 14], ['A', 1]]);
+    const names = (t) => parseMedia(t.render(0, site) || '').segments.map((s) => nameOf(s.url)).filter((f) => f.startsWith('c/'));
+    const early = start();
+    early.addArchive(0, rec(103), 'rec', false);
+    assert.deepEqual(names(early), ['c/101.ts', 'c/102.ts']);
+    const late = start();
+    late.addArchive(0, rec(103), 'rec', true); // ends at 1030 s: nothing new in it yet
+    assert.deepEqual(names(late), []);
+    late.addArchive(0, rec(104), 'rec', true);
+    assert.deepEqual(names(late), ['c/103.ts']);
+    late.addArchive(0, rec(105), 'rec', true);
+    assert.deepEqual(names(late), ['c/103.ts', 'c/104.ts']);
+});
+
+test('a quality change right at the start of the recording still tells the player about the cut', () => {
+    const t = new Timeline();
+    t.note(P(500, [['L', 500, 15]], { prefetch: 2 }));
+    const site = P(501, [['L', 501, 14], ['A', 1]]);
+    const rec = (q) => parseArchive(archive(300), `https://d1.cloudfront.net/abc/${q}/index-dvr.m3u8`, '99');
+    t.addArchive(1, rec('720p60'), 'rec720');
+    t.addArchive(2, rec('480p30'), 'rec480');
+    for (const q of [1, 2]) assert.ok(parseMedia(t.render(q, site)).segments[0].disc);
+});
+
+test('a second break soon after the first gets the recording again, under new numbers', () => {
+    const t = new Timeline();
+    const rec = (n) => parseArchive(archive(n), 'https://d1.cloudfront.net/abc/c/index-dvr.m3u8', '99');
+    const site = P(0, [['A', 3]]);
+    t.addArchive(0, rec(300), 'rec');
+    t.add(0, P(900, [['L', 900, 6]]).segments, '1080');
+    const before = t.last;
+    t.addArchive(0, rec(300), 'rec');
+    assert.equal(t.last, before + 2);
+    assert.ok(parseMedia(t.render(0, site)).segments.at(-2).disc);
+});
+
+test('a quality change during the recording goes on where the other quality was', () => {
+    const t = new Timeline();
+    const rec = (n, q) => parseArchive(archive(n), `https://d1.cloudfront.net/abc/${q}/index-dvr.m3u8`, '99');
+    const site = P(0, [['A', 3]]);
+    t.addArchive(3, rec(300, '360p30'), 'rec360');
+    t.addArchive(3, rec(301, '360p30'), 'rec360');
+    const low = parseMedia(t.render(3, site));
+    t.addArchive(0, rec(301, 'chunked'), 'rec1080');
+    const high = parseMedia(t.render(0, site));
+    assert.deepEqual(high.segments.map((s) => s.disc), low.segments.map((s) => s.disc), 'the same cuts in every quality');
+    const byNumber = (p) => new Map(p.segments.map((s, i) => [p.mediaSeq + i, nameOf(s.url).split('/')[1]]));
+    const a = byNumber(low);
+    const shared = [...byNumber(high)].filter(([n]) => a.has(n));
+    assert.ok(shared.length >= 2);
+    for (const [n, file] of shared) assert.equal(file, a.get(n), 'one number, one piece of the recording');
+    // back on the first quality: the pieces it missed follow without a cut
+    t.addArchive(0, rec(302, 'chunked'), 'rec1080');
+    t.addArchive(3, rec(302, '360p30'), 'rec360');
+    assert.ok(parseMedia(t.render(3, site)).segments.slice(1).every((s) => !s.disc));
+});
+
+test('an ad that nothing could cover is let through, and what comes after it runs on from its numbers', () => {
+    const t = new Timeline();
+    const player = new Map();
+    t.note(take(player, playlist(0, [['A', 5]])));
+    // a clean session is found now: it joins near the live edge behind the five ad segments
+    t.add(0, P(900, [['L', 900, 15]], { tag: 'other' }).segments, '1080');
+    const p = take(player, t.render(0, P(0, [['A', 6]])));
+    assert.deepEqual([5, 6, 7].map((n) => player.get(n)), ['other/912.ts', 'other/913.ts', 'other/914.ts']);
+    assert.ok(p.segments[0].disc);
+});
+
+test('a broadcast that starts counting over goes on, behind what the player has', () => {
+    const t = new Timeline();
+    t.add(0, P(9000, [['L', 9000, 15]]).segments, '1080');
+    const site = P(0, [['L', 40, 15]]);
+    t.add(0, site.segments, '1080');
+    const p = parseMedia(t.render(0, site));
+    assert.equal(nameOf(p.segments.at(-1).url), 'site/54.ts');
+    assert.equal(p.mediaSeq + p.segments.length - 1, 9017);
+    assert.ok(p.segments.at(-3).disc);
+});
+
+test('Twitch\'s own playlists are recognised once they match what the player has', () => {
+    const t = new Timeline();
+    t.note(P(500, [['L', 500, 15]]));
+    const site = P(502, [['L', 502, 15]]);
+    t.add(0, site.segments, '1080');
+    assert.equal(t.natural(0, site), true);
+});
+
+test('a recording\'s playlist: only its end is read, addresses are complete, the init segment comes along', () => {
+    const segs = parseArchive(archive(12000, { pdt: true, map: true }), 'https://d1.cloudfront.net/abc/chunked/index-dvr.m3u8', '7');
+    assert.equal(segs.length, 6);
+    assert.equal(segs.at(-1).url, 'https://d1.cloudfront.net/abc/chunked/11999.ts');
+    assert.equal(segs.at(-1).pdtRaw, iso(T0 + 11999 * 10000));
+    assert.equal(segs[0].map, '#EXT-X-MAP:URI="https://d1.cloudfront.net/abc/chunked/init-0.mp4"');
+});
+
+test('the closest quality is picked: never above what the player shows, the same codec if there is one', () => {
+    const master = (rows) => '#EXTM3U\n' + rows.map(([res, codec, fps = 60]) => `#EXT-X-STREAM-INF:BANDWIDTH=1,${res ? `RESOLUTION=${res},` : ''}CODECS="${codec},mp4a.40.2",FRAME-RATE=${fps}.000\nhttps://m.test/${res || 'audio'}-${codec}.m3u8`).join('\n') + '\n';
+    const list = parseMaster(master([['2560x1440', 'hev1.1'], ['1920x1080', 'hev1.1'], ['1920x1080', 'avc1.4D'], ['640x360', 'avc1.4D', 30], ['', 'mp4a.40.2']]));
+    const pick = (height, video, fps = 60) => pickVariant(list, { height, video, fps })?.url.split('/').pop();
+    assert.equal(pick(1080, 'avc1'), '1920x1080-avc1.4D.m3u8');
+    assert.equal(pick(1080, 'hev1'), '1920x1080-hev1.1.m3u8');
+    assert.equal(pick(1440, 'hev1'), '2560x1440-hev1.1.m3u8');
+    assert.equal(pick(480, 'avc1'), '640x360-avc1.4D.m3u8');
+    assert.equal(pick(0, ''), 'audio-mp4a.40.2.m3u8');
 });

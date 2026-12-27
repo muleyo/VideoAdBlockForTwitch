@@ -21,7 +21,7 @@ function show(state, heading, text) {
 }
 
 async function refreshStatus() {
-    const { onOffTTV, serverUrlTTV, signedInTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV', 'signedInTTV']);
+    const { onOffTTV, serverUrlTTV } = await chrome.storage.local.get(['onOffTTV', 'serverUrlTTV']);
     const stored = (serverUrlTTV || '').replace(/\/+$/, '');
     const server = SERVER_RE.test(stored) ? stored : '';
     if (onOffTTV === 'false') {
@@ -30,8 +30,7 @@ async function refreshStatus() {
     }
     // the ads are swapped out in the browser; a Turbo server is an optional extra
     if (!server) {
-        if (signedInTTV === 'false') show('warn', 'Sign in to Twitch', 'Ad breaks can only be swapped out while you are signed in.');
-        else show('on', 'Active', 'Swapping ad breaks for the live stream');
+        show('on', 'Active', 'Swapping ad breaks for the live stream');
         return;
     }
     const host = new URL(server).host;
@@ -97,7 +96,7 @@ reload.addEventListener('click', async () => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    if (changes.onOffTTV || changes.serverUrlTTV || changes.signedInTTV) refreshStatus();
+    if (changes.onOffTTV || changes.serverUrlTTV) refreshStatus();
     if (changes.statsTTV) renderStats(changes.statsTTV.newValue);
 });
 

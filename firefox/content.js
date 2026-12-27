@@ -42,18 +42,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
     });
 });
 
-// The ad-free stream is only available to signed-in viewers: remember whether anybody is signed in, so the popup can say so.
-// (Only the fact is kept, never the login itself.)
-let signedInReported = null;
-function reportSignedIn() {
-    const now = /(?:^|;\s*)auth-token=[^;]+/.test(document.cookie);
-    if (now === signedInReported) return;
-    signedInReported = now;
-    chrome.storage.local.set({ signedInTTV: now ? 'true' : 'false' });
-}
-reportSignedIn();
-setInterval(reportSignedIn, 5000);
-
 // The channel whose stream page this is, or null (home, directory, videos, clips, settings, ...).
 function currentChannel() {
     const parts = location.pathname.split('/').filter(Boolean);
@@ -65,7 +53,7 @@ const hasVideo = () => !!document.querySelector('video');
 
 // --- "Blocking ads..." ------------------------------------------------------------------------------------------------
 
-// While a break is swapped for the live 360p stream, say so on the player (the picture is lower quality for a moment).
+// While a break is swapped, say so on the player: the picture can be a lower quality or some seconds behind for a moment.
 const BANNER_ID = 'ttv-adblock-blocking';
 const HIDE_ID = 'ttv-adblock-hide-ad-text';
 // CSS, not removal: Twitch re-renders the label every tick, and the ad-seen check below still has to find it
@@ -110,7 +98,8 @@ const BLOCK_HOLD_MS = 6000; // no message for this long: the break is over
 let blockTimer = 0;
 bus.onmessage = (e) => {
     const m = e.data;
-    if (!m || m.k !== 'block' || !settings.enabled || !hasVideo()) return;
+    // every Twitch tab hears this: only the one showing the channel may react, or each tab would count the same ad
+    if (!m || (m.k !== 'block' && m.k !== 'ad') || m.channel !== currentChannel() || !settings.enabled || !hasVideo()) return;
     setBlocking(true);
     clearTimeout(blockTimer);
     blockTimer = setTimeout(() => setBlocking(false), BLOCK_HOLD_MS);
