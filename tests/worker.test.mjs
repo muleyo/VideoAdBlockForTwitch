@@ -13,7 +13,7 @@ const PL = 'https://euc.playlist.ttvnw.net/v1/playlist/';
 const TOKEN = 'viewertoken1234';
 
 // what the mock Twitch serves right now; adOn: the sessions that carry the ad, as "type@platform" with "+" for a signed-in one
-const fresh = { ad: 'mid', marker: true, maf: false, announce: false, adOn: () => false, down: () => false, recording: 'RECORDING', vodStatus: 200, pieces: 300, at: 100, slow: 0, prefetch: 0, gql: [], usher: [], playlists: [] };
+const fresh = { ad: 'mid', marker: true, maf: false, announce: false, adOn: () => false, down: () => false, recording: 'RECORDING', vodStatus: 200, pieces: 300, at: 100, slow: 0, prefetch: 0, masters: null, gql: [], usher: [], playlists: [] };
 const twitch = {};
 const setTwitch = (o = {}) => Object.assign(twitch, structuredClone({ ...fresh, adOn: 0, down: 0 }), { adOn: fresh.adOn, down: fresh.down, endOn: null }, o);
 
@@ -51,7 +51,7 @@ async function twitchFetch(url, init = {}) {
         const type = u.searchParams.get('player_type');
         const id = u.searchParams.has('ttvpbp') ? `${type}@${u.searchParams.get('platform')}${JSON.parse(u.searchParams.get('token')).a}` : 'OWN';
         if (twitch.down(id)) return new Response('no', { status: 500 });
-        const rows = type === 'picture-by-picture' || type === 'autoplay' ? FULL.slice(1, 2) : FULL;
+        const rows = (twitch.masters && twitch.masters[id]) || (type === 'picture-by-picture' || type === 'autoplay' ? FULL.slice(1, 2) : FULL);
         return new Response('#EXTM3U\n' + rows.map(([r, c, q]) => variant(r, c, `${PL}${encodeURIComponent(id)}/${q}.m3u8`)).join(''));
     }
     if (u.hostname === 'd1.cloudfront.net') {
@@ -359,6 +359,16 @@ test('playlists without an ad are not touched and start no other session; ad mar
     assert.ok(!/stitched-ad/.test(out));
     assert.match(out, /OWN-1080/);
     assert.ok(twitch.gql.length > 0, 'the search starts with the announcement');
+});
+
+test('an HEVC stream is swapped with the same codec, even when an H.264 source is a closer quality', async () => {
+    const enhanced = [['2560x1440', 'hev1.1.6.L93.B0,', '1440'], ['1920x1080', 'avc1.64002A,', '1080'], ['640x360', 'avc1.4D401F,', '360']];
+    const hevcLadder = [['1920x1080', 'avc1.64002A,', '1080'], ['1280x720', 'hev1.1.6.L93.B0,', '720'], ['640x360', 'avc1.4D401F,', '360']];
+    setTwitch({ ad: 'mid', adOn: (id) => id !== 'site@ps4', masters: { OWN: enhanced, 'site@ps4': hevcLadder } });
+    const w = await newWorker();
+    const out = await w.poll('1440');
+    assert.ok(!/Amazon|stitched-ad/.test(out));
+    assert.deepEqual(from(out), ['OWN-1440', 'site@ps4-720'], 'the 720p HEVC source, not the 1080p H.264 one');
 });
 
 test('an audio-only player gets the audio of the other session', async () => {

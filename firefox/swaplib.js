@@ -275,11 +275,13 @@ function ttvAdblockSwapLib() {
         return out;
     }
 
-    // The quality of another session closest to the one the player shows: never more than it, the same codec if there is one.
+    // The quality of another session closest to the one the player shows: never more than it, and always the same codec:
+    // a stream of another codec cannot go into the SourceBuffer the player opened.
     function pickVariant(variants, want) {
         if (!want.video) return variants.find((v) => !v.video) || null;
-        const score = (v) => (v.height <= want.height ? v.height : -v.height) * 100 + (v.video === want.video ? 20 : 0) + (v.video === 'avc1' ? 5 : 0) + (v.fps === want.fps ? 2 : 0);
-        return variants.filter((v) => v.video && v.height).reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
+        const same = variants.filter((v) => v.video === want.video && v.height);
+        const score = (v) => (v.height <= want.height ? v.height : -v.height) * 100 + (v.fps === want.fps ? 2 : 0);
+        return same.reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
     }
 
     return { parseMedia, parseArchive, parseMaster, pickVariant, hasAd, liveSource, liveTail, Timeline, dropMaf, dropAnnouncement };

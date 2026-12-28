@@ -290,4 +290,14 @@ test('the closest quality is picked: never above what the player shows, the same
     assert.equal(pick(1440, 'hev1'), '2560x1440-hev1.1.m3u8');
     assert.equal(pick(480, 'avc1'), '640x360-avc1.4D.m3u8');
     assert.equal(pick(0, ''), 'audio-mp4a.40.2.m3u8');
+
+    // A different codec cannot go into the player's SourceBuffer, even when its quality is closer.
+    const mixed = parseMaster(master([['1920x1080', 'avc1.4D'], ['1280x720', 'hev1.1'], ['640x360', 'av01.0'], ['480x270', 'avc1.4D', 30]]));
+    const pickMixed = (height, video) => pickVariant(mixed, { height, video, fps: 60 })?.url.split('/').pop();
+    assert.equal(pickMixed(1440, 'hev1'), '1280x720-hev1.1.m3u8');
+    assert.equal(pickMixed(1080, 'av01'), '640x360-av01.0.m3u8');
+    assert.equal(pickMixed(1440, 'avc1'), '1920x1080-avc1.4D.m3u8');
+    const h264Only = parseMaster(master([['1920x1080', 'avc1.4D'], ['640x360', 'avc1.4D', 30]]));
+    assert.equal(pickVariant(h264Only, { height: 1440, video: 'hev1', fps: 60 }), null);
+    assert.equal(pickVariant(h264Only, { height: 1440, video: 'av01', fps: 60 }), null);
 });
