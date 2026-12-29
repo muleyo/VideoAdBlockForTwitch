@@ -26,7 +26,7 @@
 
 Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. It runs in the page next to Twitch's player: when a playlist has an ad in it, the extension swaps the break for the same broadcast from another Twitch session that has no ad, in full quality where there is one. The video itself still comes straight from Twitch, and no server is needed.
 
-One extra session, opened when the break starts, usually stays without ads until the break is over. You stay live and in full quality, signed in or not. If that one gets the ad, the extension tries other kinds and takes the best one that is clean.
+One extra session, opened when the break starts, usually stays without ads until the break is over. You stay live and in full quality, signed in or not; on 1440p streams the break itself plays in 1080p. If that one gets the ad, the extension tries other kinds and takes the best one that is clean.
 
 <p align="center">
   <img src="assets/popup.png" alt="The extension popup: active, paused and server unreachable" width="100%">
