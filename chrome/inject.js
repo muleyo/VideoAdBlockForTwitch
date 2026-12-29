@@ -20,7 +20,8 @@
             if (m.k === 'cfg') enabled = m.enabled !== false;
             else if (m.page !== page) return;
             else if (m.k === 'loaded?') bus.postMessage({ k: 'loaded', page, s: loaded(player()) });
-            else if (m.k === 'live') setTimeout(catchUp, SETTLE_MS);
+            else if (m.k === 'recording') clearTimeout(catching);
+            else if (m.k === 'live') { clearTimeout(catching); catching = setTimeout(catchUp, SETTLE_MS, 0); }
             else if (m.k === 'ad') veil(m.channel);
         };
     } catch {
@@ -34,15 +35,20 @@
 
     // After the recording: skip ahead in the buffer. Not by restarting the player, that can leave sound and picture apart.
     const SETTLE_MS = 4000; // the first live segments are loaded by then
-    const LAG = 8;
-    const KEEP = 3;
-    function catchUp() {
+    // seconds to leave loaded: the player looks for more after up to 7 s when it has a lot, after up to 4 s when it has less
+    const KEEP = [9, 6];
+    let catching = 0;
+    function catchUp(step) {
+        // Firefox stands still for seconds after a jump in a hidden tab, so that waits until the tab is shown
+        if (document.hidden) { catching = setTimeout(catchUp, 1000, step); return; }
         const video = player();
-        // Firefox stands still for seconds after a jump in a hidden tab, so those stay a little behind
-        if (document.hidden || !video || video.paused || !(loaded(video) > LAG)) return;
-        // the player takes a jump that is not its own for the viewer's, and may drop all it has loaded over it
-        document.addEventListener('seeking', (e) => e.stopPropagation(), { capture: true, once: true });
-        video.currentTime += loaded(video) - KEEP;
+        const over = loaded(video) - KEEP[step];
+        if (over > 2 && !video.paused) {
+            // the player takes a jump that is not its own for the viewer's, and may drop all it has loaded over it
+            document.addEventListener('seeking', (e) => e.stopPropagation(), { capture: true, once: true });
+            video.currentTime += over;
+        }
+        if (step + 1 < KEEP.length) catching = setTimeout(catchUp, 2 * SETTLE_MS, step + 1);
     }
 
     // An ad that nothing could replace plays on under a still of the stream, muted: a player that gets nothing at all breaks.

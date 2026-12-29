@@ -13,7 +13,7 @@ const PL = 'https://euc.playlist.ttvnw.net/v1/playlist/';
 const TOKEN = 'viewertoken1234';
 
 // what the mock Twitch serves right now; adOn: the sessions that carry the ad, as "type@platform" with "+" for a signed-in one
-const fresh = { ad: 'mid', marker: true, maf: false, announce: false, adOn: () => false, down: () => false, recording: 'RECORDING', vodStatus: 200, pieces: 300, at: 100, slow: 0, prefetch: 0, gql: [], usher: [], playlists: [] };
+const fresh = { ended: false, ad: 'mid', marker: true, maf: false, announce: false, adOn: () => false, down: () => false, recording: 'RECORDING', vodStatus: 200, pieces: 300, at: 100, slow: 0, prefetch: 0, gql: [], usher: [], playlists: [] };
 const twitch = {};
 const setTwitch = (o = {}) => Object.assign(twitch, structuredClone({ ...fresh, adOn: 0, down: 0 }), { adOn: fresh.adOn, down: fresh.down, endOn: null }, o);
 
@@ -51,7 +51,7 @@ async function twitchFetch(url, init = {}) {
         const type = u.searchParams.get('player_type');
         const id = u.searchParams.has('ttvpbp') ? `${type}@${u.searchParams.get('platform')}${JSON.parse(u.searchParams.get('token')).a}` : 'OWN';
         if (twitch.down(id)) return new Response('no', { status: 500 });
-        const rows = type === 'picture-by-picture' || type === 'autoplay' ? FULL.slice(1, 2) : FULL;
+        const rows = type === 'picture-by-picture' || type === 'autoplay' || type === 'small' ? FULL.slice(1, 2) : FULL;
         return new Response('#EXTM3U\n' + rows.map(([r, c, q]) => variant(r, c, `${PL}${encodeURIComponent(id)}/${q}.m3u8`)).join(''));
     }
     if (u.hostname === 'd1.cloudfront.net') {
@@ -62,7 +62,7 @@ async function twitchFetch(url, init = {}) {
     if (twitch.slow) await new Promise((r) => setTimeout(r, id === 'OWN' ? 0 : twitch.slow));
     const tag = `${id}-${file.replace('.m3u8', '')}`;
     if (id !== 'OWN') return new Response(media(tag, twitch.at, 15, twitch.endOn?.(id) ? { adFrom: 0, adTo: 12 } : { adFrom: twitch.adOn(id) ? 0 : Infinity }));
-    return new Response(media(tag, twitch.at, 15, { adFrom: { mid: 5, pre: 0, none: Infinity }[twitch.ad] }));
+    return new Response(media(tag, twitch.at, 15, { adFrom: { mid: 5, pre: 0, none: Infinity }[twitch.ad] }) + (twitch.ended ? '#EXT-X-ENDLIST\n' : ''));
 }
 
 // the worker's global scope, as far as the hook touches it
@@ -77,12 +77,12 @@ class FakeChannel {
 }
 FakeChannel.all = [];
 
-async function newWorker({ auth = '', enabled = true, channel = 'hook' } = {}) {
+async function newWorker({ auth = '', enabled = true, channel = 'hook', small = false } = {}) {
     posts.length = 0;
     page.loaded = 2;
     const scope = { fetch: twitchFetch, BroadcastChannel: FakeChannel };
     hook(scope, lib, { channel: 'ttv-adblock', page: 'page-1', enabled, auth });
-    await scope.fetch(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8?player_type=site&supported_codecs=av1,h265,h264`);
+    await scope.fetch(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8?player_type=${small ? 'small' : 'site'}&supported_codecs=av1,h265,h264`);
     return { scope, poll: async (q = '1080') => (await scope.fetch(`${PL}OWN/${q}.m3u8`)).text() };
 }
 const nameOf = (url) => url.split('/').pop();
@@ -145,7 +145,45 @@ test('when every session has the ad, the recording of the broadcast plays on, an
     const nums = lib.parseMedia(out);
     assert.equal(nums.segments.at(-4).url, 'https://d1.cloudfront.net/x/1080/299.ts', 'right behind the recording');
     await w.poll();
-    assert.deepEqual(posts.filter((p) => p.k !== 'block').map((p) => [p.k, p.page]), [['live', 'page-1']], 'the page is told once');
+    assert.deepEqual(posts.filter((p) => p.k !== 'block').map((p) => [p.k, p.page]), [['recording', 'page-1'], ['live', 'page-1']], 'the page is told once each');
+});
+
+test('a recording that gets nothing new is given up, the player does not wait for it forever', async (t) => {
+    const now = Date.now;
+    t.after(() => { Date.now = now; });
+    setTwitch({ adOn: () => true });
+    const w = await newWorker();
+    await w.poll();
+    for (const [after, pieces, last] of [[15, 300, '1080/299.ts'], [20, 301, '1080/300.ts'], [40, 301, '1080/300.ts']]) {
+        Date.now = () => now() + after * 1000;
+        twitch.pieces = pieces;
+        assert.deepEqual(files(await w.poll()).slice(-1), [last], `after ${after} s`);
+        assert.deepEqual(posts.filter((p) => p.k === 'ad'), [], 'a piece can take its time');
+    }
+    for (const after of [50, 61]) {
+        Date.now = () => now() + after * 1000;
+        twitch.at += 1;
+        await w.poll();
+    }
+    assert.equal(posts.filter((p) => p.k === 'ad').length, 1, 'what Twitch sent, after a last wait for something clean');
+});
+
+test('what happens to Twitch\'s small second player is not told to the page: it would move the big one', async () => {
+    setTwitch({ adOn: () => true });
+    const w = await newWorker({ small: true });
+    page.loaded = 28; // the big player's
+    assert.deepEqual(files(await w.poll('360')).slice(-1), ['360/299.ts'], 'the ad is covered there too');
+    Object.assign(twitch, { ad: 'none', at: 130 });
+    assert.deepEqual(files(await w.poll('360')).slice(-1), ['OWN-360/144.ts'], 'and how much the big one has loaded does not count');
+    assert.deepEqual(posts.filter((p) => p.k !== 'block'), []);
+});
+
+test('the end of the stream reaches the player during a break', async () => {
+    setTwitch({ adOn: () => true });
+    const w = await newWorker();
+    assert.doesNotMatch(await w.poll(), /ENDLIST/);
+    twitch.ended = true;
+    assert.match(await w.poll(), /#EXT-X-ENDLIST\n$/);
 });
 
 test('switches to and from the recording wait until the player has little enough loaded', async () => {

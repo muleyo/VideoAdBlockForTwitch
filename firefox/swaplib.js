@@ -59,6 +59,7 @@ function ttvAdblockSwapLib() {
             prev = s;
         }
         out.announced = marked;
+        out.ended = text.includes('#EXT-X-ENDLIST');
         return out;
     }
 
@@ -240,6 +241,7 @@ function ttvAdblockSwapLib() {
                 lines.push(`#EXTINF:${e.dur.toFixed(3)},${e.title}`, e.url);
             }
             lines.push(...prefetch);
+            if (site.ended) lines.push('#EXT-X-ENDLIST');
             return lines.join('\n') + '\n';
         }
     }

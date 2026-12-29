@@ -24,6 +24,7 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
     const SHARE = 1200; // a source's playlist is shared between polls this close together
     const ARCHIVE_EVERY = 2500;
     const ARCHIVE_RETRY = 120_000;
+    const ARCHIVE_STALE = 25_000; // it gets a piece every 10 s or so
     const WAIT_PLAYING = 1500; // the player has a few seconds buffered: it can be told "nothing new yet" meanwhile
     const WAIT_START = 8000; // at the start of a stream there is nothing to show yet
     const FETCH_TIMEOUT = 5000;
@@ -51,7 +52,8 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
 
     // how many seconds the player has loaded ahead of the picture, null when the page does not say
     const asked = [];
-    const loaded = () => new Promise((resolve) => {
+    const loaded = (stream) => new Promise((resolve) => {
+        if (stream.small) { resolve(null); return; }
         const timer = setTimeout(() => resolve(null), 250);
         asked.push((s) => { clearTimeout(timer); resolve(typeof s === 'number' ? s : null); });
         bc.postMessage({ k: 'loaded?', page: cfg.page });
@@ -69,9 +71,12 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
         if (!channel) return;
         let codecs = 'h264';
         try { codecs = new URL(url).searchParams.get('supported_codecs') || codecs; } catch {}
-        const stream = { channel: channel.toLowerCase(), codecs, time: new lib.Timeline(), sessions: new Map(), current: null, search: null, archive: null, seen: new Set(), lastBreak: 0, failingSince: 0, inBreak: false, found: null, reopening: false };
+        const list = lib.parseMaster(text);
+        // Twitch opens a small second player during some breaks: what happens to that one is not for the page's own
+        const small = !list.some((v) => v.height > 360);
+        const stream = { channel: channel.toLowerCase(), codecs, small, time: new lib.Timeline(), sessions: new Map(), current: null, search: null, archive: null, seen: new Set(), lastBreak: 0, failingSince: 0, inBreak: false, found: null, reopening: false };
         streams.push(stream);
-        lib.parseMaster(text).forEach((v, i) => variants.set(v.url, { stream, quality: i, want: v }));
+        list.forEach((v, i) => variants.set(v.url, { stream, quality: i, want: v }));
         if (streams.length > MAX_STREAMS) {
             const gone = streams.shift();
             for (const [u, v] of variants) if (v.stream === gone) variants.delete(u);
@@ -126,6 +131,7 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
             // ads it is through with stay listed for half a minute: what counts is the live part behind them
             const segments = lib.liveTail(p);
             if (segments.length < Math.min(TAIL, p.segments.length) || !segments.length || segments[segments.length - 1].live === null) {
+                dbg(`${kind.id}: has the ad too (${p.segments.length} segments, ${segments.length} live behind it)`);
                 if (kind.reopen) s.variants = null;
                 if (kind.reopen && !isNew) return look(stream, kind, want);
                 s.badUntil = Date.now() + (kind.reopen ? SHARE : RETRY_AD);
@@ -207,6 +213,10 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
             if (!res.ok) throw new Error('playlist ' + res.status);
             const segments = lib.parseArchive(await res.text(), v.url, a.video.id);
             if (!segments.length) return null;
+            // it can stop for good while the video still counts as running
+            const newest = segments[segments.length - 1].archive;
+            if (a.newest !== newest) { a.newest = newest; a.grown = Date.now(); }
+            if (Date.now() - a.grown > ARCHIVE_STALE) throw new Error('has ended');
             const out = { kind: 'recording', archive: true, height: v.height, sig: 'rec|' + sigOf(v), segments, prefetch: [] };
             a.last.set(v.url, { at: Date.now(), out });
             return out;
@@ -268,8 +278,9 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
     async function swap(v, site) {
         const recorded = v.stream.time.lastKind === 'archive';
         const out = await cover(v, site);
-        // the page gets the player the rest of the way to the live edge
-        if (recorded && v.stream.time.lastKind === 'live') bc.postMessage({ k: 'live', page: cfg.page, channel: v.stream.channel });
+        // the page gets the player the rest of the way to the live edge, and stops that for the next recording
+        const now = v.stream.time.lastKind;
+        if (!v.stream.small && (recorded ? now === 'live' : now === 'archive')) bc.postMessage({ k: recorded ? 'live' : 'recording', page: cfg.page, channel: v.stream.channel });
         return out;
     }
 
@@ -286,7 +297,7 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
         stream.inBreak = ad;
         const own = sigOf(want);
         const live = async (segments, sig, extra) => {
-            const wait = time.lastKind === 'archive' && time.sent.has(quality) && (await loaded()) > JOIN;
+            const wait = time.lastKind === 'archive' && time.sent.has(quality) && (await loaded(stream)) > JOIN;
             if (!wait) time.add(quality, segments, sig);
             return time.render(quality, site, wait ? {} : extra);
         };
@@ -319,14 +330,14 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
             if (playing && time.lastKind !== 'ad' && Date.now() - stream.failingSince < HOLD) src = undefined;
         }
         // the ad is all there is: the page covers it, picture and sound
-        if (src === null) bc.postMessage({ k: 'ad', page: cfg.page, channel: stream.channel });
+        if (src === null && !stream.small) bc.postMessage({ k: 'ad', page: cfg.page, channel: stream.channel });
         if (src === null && !time.active) { time.note(site); return null; }
         if (head.length && time.lastKind !== 'archive') time.add(quality, head, own);
         if (src) {
             report(stream, site);
             if (!src.archive) return live(src.segments, src.sig, { prefetch: src.prefetch, source: src.source });
             // a quality with nothing listed yet can't wait: the ad would be all there is
-            const ahead = time.lastKind === 'archive' || !time.sent.get(quality)?.length ? 0 : await loaded();
+            const ahead = time.lastKind === 'archive' || !time.sent.get(quality)?.length ? 0 : await loaded(stream);
             if (ahead <= FULL) time.addArchive(quality, src.segments, src.sig, ahead > LOW);
             return time.render(quality, site);
         }
