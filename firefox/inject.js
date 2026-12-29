@@ -27,6 +27,8 @@
         return;
     }
 
+    ttvAdblockSwapLib().followCodec(window);
+
     const player = () => [...document.querySelectorAll('video')].reduce((a, b) => (a && a.clientWidth >= b.clientWidth ? a : b), null);
     const loaded = (v) => (v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : null);
 
@@ -38,6 +40,8 @@
         const video = player();
         // Firefox stands still for seconds after a jump in a hidden tab, so those stay a little behind
         if (document.hidden || !video || video.paused || !(loaded(video) > LAG)) return;
+        // the player takes a jump that is not its own for the viewer's, and may drop all it has loaded over it
+        document.addEventListener('seeking', (e) => e.stopPropagation(), { capture: true, once: true });
         video.currentTime += loaded(video) - KEEP;
     }
 

@@ -275,13 +275,65 @@ function ttvAdblockSwapLib() {
         return out;
     }
 
-    // The quality of another session closest to the one the player shows: never more than it, the same codec if there is one.
+    // The quality of another session closest to the one the player shows: never more than it, in the same codec or in H.264, which every player can switch to.
     function pickVariant(variants, want) {
         if (!want.video) return variants.find((v) => !v.video) || null;
-        const score = (v) => (v.height <= want.height ? v.height : -v.height) * 100 + (v.video === want.video ? 20 : 0) + (v.video === 'avc1' ? 5 : 0) + (v.fps === want.fps ? 2 : 0);
-        return variants.filter((v) => v.video && v.height).reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
+        const score = (v) => (v.height <= want.height ? v.height : -v.height) * 100 + (v.video === want.video ? 20 : 0) + (v.fps === want.fps ? 2 : 0);
+        return variants.filter((v) => v.height && (v.video === want.video || v.video === 'avc1')).reduce((best, v) => (!best || score(v) > score(best) ? v : best), null);
     }
 
-    return { parseMedia, parseArchive, parseMaster, pickVariant, hasAd, liveSource, liveTail, Timeline, dropMaf, dropAnnouncement };
+    // The video codec an init segment is for, '' for anything else the player appends.
+    function initCodec(data) {
+        const b = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
+        const word = (i) => b[i] * 0x1000000 + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+        const name = (i) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3]);
+        for (let at = 0; at + 8 <= b.length && word(at) >= 8; at += word(at)) {
+            const box = name(at + 4);
+            if (box === 'moov') {
+                for (let i = at + 8, end = Math.min(at + word(at), b.length) - 8; i < end; i++) {
+                    const config = name(i);
+                    if (config === 'avcC') return 'avc1.' + [...b.subarray(i + 5, i + 8)].map((n) => n.toString(16).padStart(2, '0')).join('');
+                    if (config === 'hvcC') return 'hev1';
+                    if (config === 'av1C') return 'av01';
+                }
+                return '';
+            }
+            if (box !== 'ftyp') return '';
+        }
+        return '';
+    }
+
+    // A swap can bring H.264 to a 1440p player set up for HEVC or AV1; unless the buffer is told first, playback ends there.
+    function followCodec(scope) {
+        if (!scope.SourceBuffer) return;
+        const VIDEO = /(avc1|avc3|hvc1|hev1|av01)[^,"]*/;
+        const kind = (type) => (VIDEO.exec(type)?.[1] || '').replace('hvc1', 'hev1').replace('avc3', 'avc1');
+        const buffers = new WeakMap(); // buffer -> the type the player gave it, and the codec it takes now
+        const source = scope.MediaSource.prototype;
+        const buffer = scope.SourceBuffer.prototype;
+        const { addSourceBuffer } = source;
+        const { changeType, appendBuffer } = buffer;
+        source.addSourceBuffer = function (type) {
+            const made = addSourceBuffer.call(this, type);
+            buffers.set(made, { type, codec: kind(type) });
+            return made;
+        };
+        buffer.changeType = function (type) {
+            changeType.call(this, type);
+            buffers.set(this, { type, codec: kind(type) });
+        };
+        buffer.appendBuffer = function (data) {
+            const b = buffers.get(this);
+            const video = b && b.codec ? initCodec(data) : '';
+            const codec = kind(video);
+            if (codec && codec !== b.codec) {
+                changeType.call(this, codec === kind(b.type) ? b.type : b.type.replace(VIDEO, video));
+                b.codec = codec;
+            }
+            appendBuffer.call(this, data);
+        };
+    }
+
+    return { parseMedia, parseArchive, parseMaster, pickVariant, hasAd, liveSource, liveTail, Timeline, dropMaf, dropAnnouncement, followCodec };
 }
 if (typeof module !== 'undefined') module.exports = ttvAdblockSwapLib;

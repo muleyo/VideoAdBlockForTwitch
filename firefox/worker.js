@@ -35,6 +35,8 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
     const LOW = 12; // too little to live off until the recording has something new: that takes a piece of 10 s and a poll
     const JOIN = 14; // plays out the recording down to this before live follows; polls can be 10 s apart
 
+    lib.followCodec(scope); // Chromium's player has its buffers in here; inject.js does the same for a player that has them in the page
+
     const realFetch = scope.fetch.bind(scope);
     const bc = new scope.BroadcastChannel(cfg.channel);
     let enabled = cfg.enabled !== false;

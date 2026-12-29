@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { parseMedia, parseArchive, parseMaster, pickVariant, hasAd, liveTail, Timeline, dropAnnouncement } = createRequire(import.meta.url)('../chrome/swaplib.js')();
+const { parseMedia, parseArchive, parseMaster, pickVariant, hasAd, liveTail, Timeline, dropAnnouncement, followCodec } = createRequire(import.meta.url)('../chrome/swaplib.js')();
 
 const T0 = Date.parse('2026-12-27T01:08:13.729Z');
 const iso = (ms) => new Date(ms).toISOString();
@@ -281,6 +281,68 @@ test('a recording\'s playlist: only its end is read, addresses are complete, the
     assert.equal(segs[0].map, '#EXT-X-MAP:URI="https://d1.cloudfront.net/abc/chunked/init-0.mp4"');
 });
 
+// a browser's buffer, as far as codecs go: an init segment of another codec than its type ends the playback
+function browser() {
+    const scope = {};
+    scope.SourceBuffer = class {
+        constructor(type) { this.type = type; this.changes = []; this.appended = 0; }
+        changeType(type) { this.type = type; this.changes.push(type); }
+        appendBuffer(data) {
+            const text = Buffer.from(data.buffer || data, data.byteOffset || 0, data.byteLength).toString('latin1');
+            const codec = { avcC: 'avc1', hvcC: 'hvc1', av1C: 'av01' }[/avcC|hvcC|av1C/.exec(text.startsWith('ftyp', 4) ? text : '')?.[0]];
+            if (codec && !this.type.includes(codec)) throw new Error(`${codec} doesn't match SourceBuffer codecs`);
+            this.appended++;
+        }
+    };
+    scope.MediaSource = class { addSourceBuffer(type) { return new scope.SourceBuffer(type); } };
+    followCodec(scope);
+    return new scope.MediaSource();
+}
+const box = (name, ...parts) => {
+    const body = Buffer.concat(parts.map((p) => Buffer.from(p)));
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length + 8);
+    head.write(name, 4, 'latin1');
+    return Buffer.concat([head, body]);
+};
+const initOf = (config) => Buffer.concat([box('ftyp', 'iso5'), box('moov', box('trak', box('esds', [0, 0])), box('trak', config, box('stts', Buffer.alloc(8))))]);
+const AVC = initOf(box('avcC', [1, 0x4d, 0x40, 0x2a, 0xff]));
+const HEVC = initOf(box('hvcC', [1, 1, 0x60]));
+const AV1 = initOf(box('av1C', [0x81, 0x0c]));
+const MEDIA = Buffer.concat([box('moof', 'x'), box('mdat', 'avcC')]);
+
+test('a 1440p player gets H.264 in place of the ad and its own codec back afterwards', () => {
+    for (const [own, type] of [[HEVC, 'video/mp4;codecs="hvc1.1.6.L153.90,mp4a.40.2"'], [AV1, 'video/mp4;codecs="av01.0.12M.08,mp4a.40.2"']]) {
+        const buffer = browser().addSourceBuffer(type);
+        for (const data of [own, MEDIA, AVC, MEDIA, AVC, MEDIA, own, MEDIA]) buffer.appendBuffer(data);
+        assert.deepEqual(buffer.changes, ['video/mp4;codecs="avc1.4d402a,mp4a.40.2"', type]);
+        assert.equal(buffer.appended, 8);
+    }
+});
+
+test('the codec is followed from the first segment on, and in step with the player\'s own quality changes', () => {
+    const type = 'video/mp4;codecs="hvc1.1.6.L153.90,mp4a.40.2"';
+    const h264 = 'video/mp4;codecs="avc1.4D4020,mp4a.40.2"';
+    const buffer = browser().addSourceBuffer(type);
+    buffer.appendBuffer(AVC); // the stream starts with an ad
+    buffer.changeType(h264); // the viewer picks 720p during it
+    buffer.appendBuffer(AVC);
+    buffer.changeType(type); // and 1440p again
+    buffer.appendBuffer(AVC);
+    buffer.appendBuffer(HEVC);
+    assert.deepEqual(buffer.changes, ['video/mp4;codecs="avc1.4d402a,mp4a.40.2"', h264, type, 'video/mp4;codecs="avc1.4d402a,mp4a.40.2"', type]);
+});
+
+test('buffers whose codec stays the same are left alone, however the data comes', () => {
+    const page = browser();
+    const video = page.addSourceBuffer('video/mp4;codecs="avc1.4D402A,mp4a.40.2"');
+    const padded = Buffer.concat([Buffer.alloc(5), AVC]);
+    for (const data of [AVC, new Uint8Array(padded.buffer, padded.byteOffset + 5, AVC.length), new Uint8Array(AVC).buffer, MEDIA, Buffer.alloc(3)]) video.appendBuffer(data);
+    const audio = page.addSourceBuffer('audio/mp4;codecs="mp4a.40.2"');
+    audio.appendBuffer(initOf(box('esds', [0])));
+    assert.deepEqual([video.changes, audio.changes, video.appended, audio.appended], [[], [], 5, 1]);
+});
+
 test('the closest quality is picked: never above what the player shows, the same codec if there is one', () => {
     const master = (rows) => '#EXTM3U\n' + rows.map(([res, codec, fps = 60]) => `#EXT-X-STREAM-INF:BANDWIDTH=1,${res ? `RESOLUTION=${res},` : ''}CODECS="${codec},mp4a.40.2",FRAME-RATE=${fps}.000\nhttps://m.test/${res || 'audio'}-${codec}.m3u8`).join('\n') + '\n';
     const list = parseMaster(master([['2560x1440', 'hev1.1'], ['1920x1080', 'hev1.1'], ['1920x1080', 'avc1.4D'], ['640x360', 'avc1.4D', 30], ['', 'mp4a.40.2']]));
@@ -289,5 +351,11 @@ test('the closest quality is picked: never above what the player shows, the same
     assert.equal(pick(1080, 'hev1'), '1920x1080-hev1.1.m3u8');
     assert.equal(pick(1440, 'hev1'), '2560x1440-hev1.1.m3u8');
     assert.equal(pick(480, 'avc1'), '640x360-avc1.4D.m3u8');
+    // 1440p is HEVC or AV1, and the sessions that are free of ads have it in H.264 only
+    const tv = parseMaster(master([['1920x1080', 'avc1.4D'], ['1280x720', 'avc1.4D']]));
+    assert.equal(pickVariant(tv, { height: 1440, video: 'hev1', fps: 60 }).url.split('/').pop(), '1920x1080-avc1.4D.m3u8');
+    // the other way round a buffer can't follow
+    const hevc = parseMaster(master([['1920x1080', 'hev1.1'], ['1280x720', 'avc1.4D']]));
+    assert.equal(pickVariant(hevc, { height: 1080, video: 'avc1', fps: 60 }).url.split('/').pop(), '1280x720-avc1.4D.m3u8');
     assert.equal(pick(0, ''), 'audio-mp4a.40.2.m3u8');
 });
