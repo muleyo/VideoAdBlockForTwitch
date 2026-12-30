@@ -15,19 +15,19 @@ const TOKEN = 'viewertoken1234';
 // what the mock Twitch serves right now; adOn: the sessions that carry the ad, as "type@platform" with "+" for a signed-in one
 const fresh = { ended: false, ad: 'mid', marker: true, maf: false, announce: false, adOn: () => false, down: () => false, recording: 'RECORDING', vodStatus: 200, pieces: 300, at: 100, slow: 0, prefetch: 0, gql: [], usher: [], playlists: [] };
 const twitch = {};
-const setTwitch = (o = {}) => Object.assign(twitch, structuredClone({ ...fresh, adOn: 0, down: 0 }), { adOn: fresh.adOn, down: fresh.down, endOn: null }, o);
+const setTwitch = (o = {}) => Object.assign(twitch, structuredClone({ ...fresh, adOn: 0, down: 0 }), { adOn: fresh.adOn, down: fresh.down, endOn: null, announceOn: () => false }, o);
 
-function media(tag, first, count, { adFrom = Infinity, adTo = Infinity } = {}) {
+function media(tag, first, count, { adFrom = Infinity, adTo = Infinity, again = Infinity, announce = twitch.announce } = {}) {
     const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:6', `#EXT-X-MEDIA-SEQUENCE:${first}`, `#EXT-X-DATERANGE:ID="playlist-session-1",CLASS="twitch-session",START-DATE="${iso(T0)}",END-ON-NEXT=YES`];
     if (twitch.maf) lines.push(`#EXT-X-DATERANGE:ID="maf-ad-1",CLASS="twitch-maf-ad",START-DATE="${iso(T0 + 4000)}",PLANNED-DURATION=60.000,END-ON-NEXT=YES`);
-    if (twitch.announce) lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-7",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + 900_000)}",DURATION=20.321`);
+    if (announce) lines.push(`#EXT-X-DATERANGE:ID="stitched-ad-7",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + 900_000)}",DURATION=20.321`);
     lines.push(`#EXT-X-TWITCH-ELAPSED-SECS:${(first * 2).toFixed(3)}`);
     if (adFrom > 0) lines.push(`#EXT-X-TWITCH-LIVE-SEQUENCE:${first}`);
     for (let i = 0; i < count; i++) {
         const off = (first + i) * 2000;
-        const ad = i >= adFrom && i < adTo;
+        const ad = (i >= adFrom && i < adTo) || i >= again;
         if (i === adTo) lines.push('#EXT-X-DISCONTINUITY', `#EXT-X-TWITCH-LIVE-SEQUENCE:${first + i}`);
-        if (i === adFrom) lines.push(...(twitch.marker ? [`#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + off)}",DURATION=20.321`] : []), '#EXT-X-DISCONTINUITY');
+        if (i === adFrom || i === again) lines.push(...(twitch.marker ? [`#EXT-X-DATERANGE:ID="stitched-ad-1",CLASS="twitch-stitched-ad",START-DATE="${iso(T0 + off)}",DURATION=20.321`] : []), '#EXT-X-DISCONTINUITY');
         lines.push(`#EXT-X-PROGRAM-DATE-TIME:${iso(T0 + off)}`, `#EXTINF:2.000,${ad ? 'Amazon|587' : 'live'}`, `https://seg.test.hls.ttvnw.net/${ad ? 'ad' : tag}/${first + i}.ts`);
     }
     for (let i = 0; i < twitch.prefetch; i++) lines.push(`#EXT-X-TWITCH-PREFETCH:https://seg.test.hls.ttvnw.net/${tag}/${first + count + i}.ts`);
@@ -61,8 +61,8 @@ async function twitchFetch(url, init = {}) {
     twitch.playlists.push(id);
     if (twitch.slow) await new Promise((r) => setTimeout(r, id === 'OWN' ? 0 : twitch.slow));
     const tag = `${id}-${file.replace('.m3u8', '')}`;
-    if (id !== 'OWN') return new Response(media(tag, twitch.at, 15, twitch.endOn?.(id) ? { adFrom: 0, adTo: 12 } : { adFrom: twitch.adOn(id) ? 0 : Infinity }));
-    return new Response(media(tag, twitch.at, 15, { adFrom: { mid: 5, pre: 0, none: Infinity }[twitch.ad] }) + (twitch.ended ? '#EXT-X-ENDLIST\n' : ''));
+    if (id !== 'OWN') return new Response(media(tag, twitch.at, 15, twitch.endOn?.(id) ? { adFrom: 0, adTo: 12 } : { adFrom: twitch.adOn(id) ? 0 : Infinity, announce: twitch.announce && twitch.announceOn(id) }));
+    return new Response(media(tag, twitch.at, 15, { adFrom: { mid: 5, pre: 0, second: 0, gap: 0, none: Infinity }[twitch.ad], ...(twitch.ad === 'second' && { adTo: 5, again: 10 }), ...(twitch.ad === 'gap' && { adTo: 14 }) }) + (twitch.ended ? '#EXT-X-ENDLIST\n' : ''));
 }
 
 // the worker's global scope, as far as the hook touches it
@@ -77,10 +77,10 @@ class FakeChannel {
 }
 FakeChannel.all = [];
 
-async function newWorker({ auth = '', enabled = true, channel = 'hook', small = false } = {}) {
+async function newWorker({ auth = '', enabled = true, channel = 'hook', small = false, hang = () => false } = {}) {
     posts.length = 0;
     page.loaded = 2;
-    const scope = { fetch: twitchFetch, BroadcastChannel: FakeChannel };
+    const scope = { fetch: async (url, init) => { await hang(String(url)); return twitchFetch(url, init); }, BroadcastChannel: FakeChannel };
     hook(scope, lib, { channel: 'ttv-adblock', page: 'page-1', enabled, auth });
     await scope.fetch(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8?player_type=${small ? 'small' : 'site'}&supported_codecs=av1,h265,h264`);
     return { scope, poll: async (q = '1080') => (await scope.fetch(`${PL}OWN/${q}.m3u8`)).text() };
@@ -101,7 +101,7 @@ test('signed out: an ad is covered in full quality by a session that does not ha
     assert.ok(twitch.gql.every((g) => !g.auth), 'no login is made up');
 });
 
-test('a break takes one session of its own while that stays clean: Twitch counts them', async () => {
+test('a break takes only the two TV sessions while they stay clean: Twitch does not count those', async () => {
     setTwitch({ adOn: () => false });
     const w = await newWorker({ auth: TOKEN });
     for (let i = 0; i < 4; i++) {
@@ -109,8 +109,34 @@ test('a break takes one session of its own while that stays clean: Twitch counts
         twitch.at += 2;
         await new Promise((r) => setTimeout(r, 1250));
     }
-    assert.equal(twitch.usher.length, 2, 'the player\'s own and that one');
-    assert.equal(twitch.gql.length, 1, 'the recording is not asked for either');
+    assert.deepEqual(twitch.usher.slice(1).map((u) => new URL(u).searchParams.get('platform')).sort(), ['ps4', 'tvos']);
+    assert.equal(twitch.gql.length, 2, 'the recording is not asked for either');
+});
+
+test('an announced ad: the player goes on with the clean session at once, not only when the ad is there', async () => {
+    setTwitch({ ad: 'none', announce: true, prefetch: 1, announceOn: (id) => id !== 'site@tvos', adOn: () => false });
+    const w = await newWorker();
+    const out = await w.poll();
+    assert.doesNotMatch(out, /stitched-ad/);
+    assert.deepEqual(from(out), ['OWN-1080']);
+    assert.match(out, /PREFETCH:\S*site@tvos-1080/, 'what comes next is the clean session\'s; the PS4 one gets the ad as well');
+    Object.assign(twitch, { at: 110, ad: 'mid' }); // the ad comes right behind the last segment
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.deepEqual(from(await w.poll()), ['OWN-1080', 'site@tvos-1080']);
+});
+
+test('an answer that takes long is not waited for alone: the others are asked meanwhile', async () => {
+    let release;
+    const hang = new Promise((r) => { release = r; });
+    setTwitch({ adOn: (id) => id === 'site@tvos' });
+    const w = await newWorker({ hang: (u) => u.includes('platform=ps4') && hang });
+    const started = Date.now();
+    page.loaded = 1;
+    await w.poll();
+    const out = await w.poll();
+    assert.deepEqual(from(out), ['OWN-1080', 'embed@web-1080']);
+    assert.ok(Date.now() - started < 2000);
+    release();
 });
 
 test('signed in: the Android session comes with the login and full quality, the 360p one only when that has the ad', async () => {
@@ -153,6 +179,7 @@ test('a recording that gets nothing new is given up, the player does not wait fo
     t.after(() => { Date.now = now; });
     setTwitch({ adOn: () => true });
     const w = await newWorker();
+    page.loaded = 8;
     await w.poll();
     for (const [after, pieces, last] of [[15, 300, '1080/299.ts'], [20, 301, '1080/300.ts'], [40, 301, '1080/300.ts']]) {
         Date.now = () => now() + after * 1000;
@@ -160,12 +187,11 @@ test('a recording that gets nothing new is given up, the player does not wait fo
         assert.deepEqual(files(await w.poll()).slice(-1), [last], `after ${after} s`);
         assert.deepEqual(posts.filter((p) => p.k === 'ad'), [], 'a piece can take its time');
     }
-    for (const after of [50, 61]) {
-        Date.now = () => now() + after * 1000;
-        twitch.at += 1;
-        await w.poll();
-    }
-    assert.equal(posts.filter((p) => p.k === 'ad').length, 1, 'what Twitch sent, after a last wait for something clean');
+    Date.now = () => now() + 50_000;
+    assert.deepEqual(files(await w.poll()).slice(-1), ['1080/300.ts'], 'and not back to what was live when the break began');
+    Date.now = () => now() + 61_000;
+    page.loaded = 1;
+    assert.match(await w.poll(), /Amazon/);
 });
 
 test('what happens to Twitch\'s small second player is not told to the page: it would move the big one', async () => {
@@ -276,25 +302,115 @@ test('a source that gets the ad in the middle of the break is replaced by the ne
     assert.equal(two.mediaSeq + two.segments.length - 1 > last, true, 'the player gets something new');
 });
 
-test('every session gets the ad, no recording: the mobile one is opened anew each time the ad reaches it', async () => {
-    const opened = new Map();
-    // as measured on Twitch: a mobile session gets the ad a look or two after it was opened, the others have it at once
-    setTwitch({ recording: '', adOn: (id) => id !== 'mobile_player@web' || (opened.set(twitch.usher.length, (opened.get(twitch.usher.length) || 0) + 1), opened.get(twitch.usher.length) > 1) });
+test('every session gets the ad, no recording: the player goes back in what was live, a look at a new session carries it on', async (t) => {
+    const now = Date.now;
+    t.after(() => { Date.now = now; });
+    const mobile = () => twitch.usher.filter((u) => u.includes('player_type=mobile_player')).length;
+    setTwitch({ ad: 'none', recording: '', adOn: (id) => id !== 'mobile_player@web' });
     const w = await newWorker();
-    let top = 0;
-    for (let i = 0; i < 4; i++) {
+    await w.poll();
+    Object.assign(twitch, { ad: 'mid', at: 110 }); // live up to 114
+    let out = await w.poll();
+    assert.doesNotMatch(out, /Amazon|stitched-ad/);
+    assert.deepEqual(files(out).slice(-10).map(decodeURIComponent), Array.from({ length: 10 }, (_, i) => `OWN-1080/${105 + i}.ts`));
+    assert.ok(lib.parseMedia(out).segments.at(-10).disc);
+    Object.assign(twitch, { ad: 'pre', at: 112 });
+    page.loaded = 15;
+    assert.deepEqual(files(await w.poll()).slice(-1), ['OWN-1080/114.ts'], 'there is enough for now');
+    assert.equal(mobile(), 0);
+    page.loaded = 8;
+    Date.now = () => now() + 5000;
+    out = await w.poll();
+    assert.deepEqual(files(out).slice(-13).map(decodeURIComponent), ['OWN-1080/114.ts', ...Array.from({ length: 12 }, (_, i) => `mobile_player@web-1080/${115 + i}.ts`)]);
+    await w.poll();
+    assert.equal(mobile(), 1);
+    // the break is over: played out, then live
+    Object.assign(twitch, { ad: 'none', at: 140 });
+    page.loaded = 5;
+    assert.deepEqual(files(await w.poll()).slice(-3), ['OWN-1080/152.ts', 'OWN-1080/153.ts', 'OWN-1080/154.ts']);
+    assert.deepEqual(posts.filter((p) => p.k !== 'block').map((p) => p.k), ['recording', 'live']);
+});
+
+test('an announced ad that every session gets: the player goes back at once, it has not enough loaded to wait for the ad', async () => {
+    setTwitch({ ad: 'none', recording: '' });
+    const w = await newWorker();
+    page.loaded = 1.7;
+    await w.poll();
+    Object.assign(twitch, { announce: true, announceOn: () => true, at: 101 });
+    const out = await w.poll();
+    assert.doesNotMatch(out, /stitched-ad/);
+    assert.deepEqual(files(out).slice(-11), ['OWN-1080/115.ts', ...Array.from({ length: 10 }, (_, i) => `OWN-1080/${106 + i}.ts`)]);
+    // the next polls come before that is loaded, one of them in another quality
+    assert.deepEqual(files(await w.poll('360')).slice(-1), ['OWN-360/115.ts']);
+    assert.deepEqual(files(await w.poll()).slice(-1), ['OWN-1080/115.ts']);
+    assert.deepEqual(posts.filter((p) => p.k !== 'block').map((p) => p.k), ['recording'], 'and it does not go back to live in between');
+    assert.ok(!twitch.usher.some((u) => u.includes('mobile_player')));
+});
+
+test('the next break comes while the ad of the last one is still listed: there is live video to go back to', async () => {
+    setTwitch({ ad: 'pre', recording: '', adOn: () => true });
+    const w = await newWorker();
+    await w.poll();
+    Object.assign(twitch, { ad: 'second', at: 105 }); // ads, live 110 to 114, ads
+    const part = lib.parseMedia(await w.poll()).segments.slice(-10);
+    assert.ok(part.every((s) => !s.ad));
+    assert.deepEqual(part.slice(-5).map((s) => nameOf(s.url)), ['110.ts', '111.ts', '112.ts', '113.ts', '114.ts']);
+});
+
+test('no part is played again and again: when nothing new can be had the ad goes through, and what is new afterwards is used', async (t) => {
+    const now = Date.now;
+    let ahead = 0;
+    Date.now = () => now() + ahead;
+    t.after(() => { Date.now = now; });
+    let clean = false;
+    setTwitch({ ad: 'none', recording: '', adOn: (id) => id !== 'mobile_player@web' || !clean });
+    const w = await newWorker();
+    await w.poll();
+    Object.assign(twitch, { ad: 'mid', at: 110 });
+    await w.poll();
+    Object.assign(twitch, { ad: 'pre', at: 118 });
+    page.loaded = 1;
+    for (let i = 0; i < 3; i++) {
+        ahead += 9000;
         const out = await w.poll();
-        assert.ok(!/Amazon|stitched-ad/.test(out));
-        assert.ok(from(out).every((f) => ['OWN-1080', 'mobile_player@web-1080'].includes(f)));
-        const p = lib.parseMedia(out);
-        assert.ok(!p.segments.slice(1).some((s) => s.disc), 'the same picture goes on, no cut');
-        const last = p.mediaSeq + p.segments.length - 1;
-        assert.ok(last > top, 'something new with every poll');
-        top = last;
-        twitch.at += 2;
-        await new Promise((r) => setTimeout(r, 1250));
+        assert.match(out, /Amazon/);
+        assert.ok(files(out).filter((f) => f === 'OWN-1080/114.ts').length <= 2, 'once live, once more after going back');
     }
-    assert.ok(twitch.usher.filter((u) => u.includes('player_type=mobile_player')).length >= 3);
+    clean = true;
+    ahead += 9000;
+    twitch.at = 125;
+    const out = await w.poll();
+    assert.deepEqual(files(out).slice(-1).map(decodeURIComponent), ['mobile_player@web-1080/139.ts']);
+    assert.deepEqual(posts.filter((p) => p.k.startsWith('ad')).map((p) => [p.k, p.going]), [['ad', false], ['ad', true], ['ad', true], ['adover', undefined]], 'the page knows when to cover it');
+    // the ad again, with those of its first stretch still listed: both qualities get the same pieces under the same numbers
+    clean = false;
+    ahead += 9000;
+    twitch.at = 130;
+    const ads = (text) => { const p = lib.parseMedia(text); return p.segments.map((s, i) => [p.mediaSeq + i, s.ad ? nameOf(s.url) : 'live']).slice(-3); };
+    const high = ads(await w.poll());
+    assert.deepEqual(high.map((a) => a[1]), ['142.ts', '143.ts', '144.ts']);
+    assert.deepEqual(ads(await w.poll('360')), high);
+});
+
+test('one live piece between two ads is no reason to go back over the same part again', async (t) => {
+    const now = Date.now;
+    let ahead = 0;
+    Date.now = () => now() + ahead;
+    t.after(() => { Date.now = now; });
+    setTwitch({ ad: 'none', recording: '', adOn: () => true });
+    const w = await newWorker();
+    await w.poll();
+    Object.assign(twitch, { ad: 'mid', at: 110 });
+    await w.poll();
+    page.loaded = 1;
+    for (const [ad, at] of [['pre', 112], ['gap', 113], ['pre', 114]]) {
+        ahead += 9000;
+        Object.assign(twitch, { ad, at });
+        const out = await w.poll();
+        assert.match(out, /Amazon/);
+        assert.ok(files(out).filter((f) => f === 'OWN-1080/112.ts').length <= 2);
+    }
+    assert.equal(posts.filter((p) => p.k === 'recording').length, 1);
 });
 
 test('the end of a break, when new sessions start with an ad: the sessions kept running since its start take over', async (t) => {
@@ -303,33 +419,78 @@ test('the end of a break, when new sessions start with an ad: the sessions kept 
     Date.now = () => now() + ahead;
     t.after(() => { Date.now = now; });
     const seen = new Map();
-    let tail = false;
     // as measured on Twitch: the ones kept running get through their ads before the player's own session does, if they are looked at
-    setTwitch({ recording: '', adOn: (id) => {
+    setTwitch({ ad: 'none', recording: '', adOn: (id) => {
         seen.set(id, (seen.get(id) || 0) + 1);
-        return id === 'mobile_player@web' ? tail : id !== 'site@ps4' || seen.get(id) < 3;
+        return id !== 'site@ps4' || seen.get(id) < 3;
     } });
     const w = await newWorker();
-    for (let i = 0; i < 8; i++) {
-        assert.ok(!/Amazon/.test(await w.poll()));
-        twitch.at += 1;
+    await w.poll();
+    Object.assign(twitch, { ad: 'mid', at: 110 });
+    let out;
+    for (let i = 0; i < 6; i++) {
+        out = await w.poll();
+        assert.ok(!/Amazon/.test(out));
+        Object.assign(twitch, { ad: 'pre', at: twitch.at + 1 });
+        page.loaded = 13 - i;
         ahead += 2000;
         await new Promise((r) => setTimeout(r, 20));
     }
-    assert.ok(seen.get('site@ps4') >= 3, 'kept running beside the mobile one');
+    assert.ok(seen.get('site@ps4') >= 3, 'kept running meanwhile');
     const opened = twitch.usher.filter((u) => u.includes('platform=ps4')).length;
     assert.equal(opened, 1, 'and never opened anew, that would start its ads over');
-    tail = true;
-    const out = await w.poll();
+    out = await w.poll();
     assert.ok(!/Amazon/.test(out));
     assert.equal(from(out).at(-1), 'site@ps4-1080');
-    // the next break starts with sessions of its own
+    // the next break starts with sessions of its own, besides the one that waits for it
     Object.assign(twitch, { ad: 'none', at: twitch.at + 20 });
     await w.poll();
     ahead += 60_000;
     twitch.ad = 'mid';
     await w.poll();
-    assert.equal(twitch.usher.filter((u) => u.includes('platform=ps4')).length, 2);
+    assert.equal(twitch.usher.filter((u) => u.includes('platform=ps4')).length, 3);
+});
+
+test('a session waits for the break: it covers the ad when no new one can be opened any more', async (t) => {
+    const now = Date.now;
+    let ahead = 0;
+    t.after(() => { Date.now = now; });
+    Date.now = () => now() + ahead;
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    setTwitch({ ad: 'none', recording: '' });
+    const w = await newWorker({ auth: TOKEN });
+    await w.poll();
+    await settle();
+    assert.equal(twitch.usher.length, 1, 'not for someone who only looks in');
+    for (let i = 0; i < 5; i++) {
+        ahead += 15_000;
+        await w.poll();
+        await settle();
+    }
+    assert.deepEqual(twitch.usher.slice(1).map((u) => new URL(u).searchParams.get('platform')), ['ps4'], 'one, and it stays the same');
+    assert.ok(twitch.gql.every((g) => !g.auth));
+    assert.equal(twitch.playlists.filter((p) => p === 'site@ps4').length, 1, 'and is left alone, or it would get the ads of the next break');
+    Object.assign(twitch, { ad: 'mid', at: 110, down: () => true });
+    ahead += 5000;
+    const out = await w.poll();
+    assert.deepEqual(from(out), ['OWN-1080', 'site@ps4-1080']);
+    assert.doesNotMatch(out, /Amazon/);
+});
+
+test('a waiting session that starts with an ad is looked at until it is through with it', async (t) => {
+    const now = Date.now;
+    let ahead = 0;
+    t.after(() => { Date.now = now; });
+    Date.now = () => now() + ahead;
+    setTwitch({ ad: 'none', adOn: () => true });
+    const w = await newWorker();
+    for (let i = 0; i < 8; i++) {
+        ahead += 5000;
+        await w.poll();
+        await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(twitch.playlists.filter((p) => p === 'site@ps4').length >= 5);
+    assert.equal(twitch.usher.length, 2);
 });
 
 test('a session that is through its ads is used while they are still listed', async () => {
@@ -350,18 +511,11 @@ test('a search that takes longer than a poll waits is not lost: the next poll ge
     assert.deepEqual(from(await w.poll()), ['OWN-1080', 'site@ps4-1080']);
 });
 
-test('nothing clean for a moment: a playing stream is told nothing new, the ad does not come through', async () => {
-    let clean = false;
-    setTwitch({ recording: '', adOn: (id) => id !== 'mobile_player@web' || !clean });
+test('nothing clean at the start of a stream: there is nothing to go back to, the page covers the ad', async () => {
+    setTwitch({ ad: 'pre', recording: '', adOn: () => true });
     const w = await newWorker();
-    for (let i = 0; i < 2; i++) {
-        const out = await w.poll();
-        assert.deepEqual(from(out), ['OWN-1080']);
-        assert.ok(!/Amazon|stitched-ad/.test(out));
-        await new Promise((r) => setTimeout(r, 1300));
-    }
-    clean = true;
-    assert.deepEqual(from(await w.poll()), ['OWN-1080', 'mobile_player@web-1080']);
+    assert.match(await w.poll(), /Amazon/);
+    assert.deepEqual(posts.map((p) => p.k), ['ad']);
 });
 
 test('nothing clean for long, or Twitch\'s API down: the player gets what Twitch sent instead of nothing at all', async (t) => {
@@ -373,11 +527,13 @@ test('nothing clean for long, or Twitch\'s API down: the player gets what Twitch
         const w = await newWorker();
         assert.ok(!/Amazon/.test(await w.poll()));
         Date.now = () => now() + 11_000;
+        twitch.ad = 'pre';
+        page.loaded = 1;
         const out = await w.poll();
         assert.match(out, /Amazon/);
         assert.match(out, /stitched-ad/);
         assert.equal(lib.parseMedia(out).segments.filter((s) => s.ad).length, 3, 'only the newest pieces, not all that are listed');
-        assert.deepEqual(posts.map((p) => [p.k, p.page]), [['ad', 'page-1']], 'the page covers it, nothing is counted as swapped');
+        assert.deepEqual(posts.filter((p) => p.k === 'ad').map((p) => p.page), ['page-1'], 'the page covers it');
         twitch.at += 1;
         const next = lib.parseMedia(await w.poll()).segments.filter((s) => s.ad).map((s) => nameOf(s.url));
         assert.deepEqual(next, ['112.ts', '113.ts', '114.ts', '115.ts'], 'and then one after the other');

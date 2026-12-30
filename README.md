@@ -26,7 +26,7 @@
 
 Twitch Adblock plays Twitch streams without ad breaks. It does not try to block ads inside the page. It runs in the page next to Twitch's player: when a playlist has an ad in it, the extension swaps the break for the same broadcast from another Twitch session that has no ad, in full quality where there is one. The video itself still comes straight from Twitch, and no server is needed.
 
-One extra session, opened when the break starts, usually stays without ads until the break is over. You stay live and in full quality, signed in or not; on 1440p streams the break itself plays in 1080p. If that one gets the ad, the extension tries other kinds and takes the best one that is clean.
+One extra session, opened some seconds after the stream starts, waits for the break and usually stays without ads until it is over. You stay live and in full quality, signed in or not; on 1440p streams the break itself plays in 1080p. If that one gets the ad, the extension tries other kinds and takes the best one that is clean.
 
 <p align="center">
   <img src="assets/popup.png" alt="The extension popup: active, paused and server unreachable" width="100%">
@@ -49,8 +49,8 @@ sequenceDiagram
 
 - Twitch's player fetches its playlists in a web worker. The extension adds a few lines to that worker, so it can look at each playlist before the player does. Playlists without an ad pass through untouched.
 - When a playlist has an ad, the extension asks Twitch for other sessions of the same stream, the way its Android and PlayStation apps or an embedded player would, and puts their segments in place of the ad. If you are signed in, your sign-in goes to Twitch's own API for some of them, and nowhere else. Twitch numbers the segments of a broadcast, so the extension knows which ones your player already has: nothing is played twice, nothing is skipped.
-- Should every session have the ad for a moment, the recording Twitch makes of the running broadcast takes its place. Afterwards the player moves on to the live edge.
-- Twitch counts how many sessions are opened from one internet address. After about 250 it starts every new one with an ad, for an hour or more. The extension opens as few as it can, normally one per break. If your address is over that and the channel has no public recording, the player shows a still picture of the stream, muted, while the ad runs.
+- Should every session have the ad for a moment, the recording Twitch makes of the running broadcast takes its place. On a channel without one, the player goes back up to 20 seconds in what was live and carries on from there. Afterwards it moves on to the live edge.
+- Twitch counts how many sessions are opened from one internet address. After about 250 it starts every new one with an ad, for an hour or more. The extension opens as few as it can, and mostly kinds that are not counted. If your address is over that and the channel has no public recording, the player goes back those 20 seconds, then shows a still picture of the stream, muted, while the rest of the ad runs.
 - The extension talks to Twitch only. There is no server in between, and no account other than yours.
 - If Twitch already serves you without ads (Turbo, or a subscription to a channel that gives subscribers an ad-free stream), there is nothing to swap and the extension does nothing.
 - The extension's static rules also block a few ad and tracker domains.

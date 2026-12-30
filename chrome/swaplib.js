@@ -111,6 +111,7 @@ function ttvAdblockSwapLib() {
             this.maxLive = -1; // newest segment of the broadcast given out
             this.at = -Infinity; // how far into the broadcast the player was given video
             this.lastKind = null; // 'live', 'archive' or 'ad': what the newest number is
+            this.adFrom = 0; // where the newest stretch of ads begins
             this.ahead = 0; // segments the player may have fetched beyond that already (EXT-X-TWITCH-PREFETCH); it counts them on
             this.run = 0; // which stretch of the recording this is
             this.sent = new Map(); // quality -> the segments listed last
@@ -122,6 +123,7 @@ function ttvAdblockSwapLib() {
             site.segments.forEach((s, i) => {
                 const n = site.mediaSeq + i;
                 this.nums.set(own(keyOf(s)), n);
+                if (s.ad && this.lastKind !== 'ad') this.adFrom = n;
                 if (this.last === null || n >= this.last) { this.last = n; this.lastKind = s.ad ? 'ad' : 'live'; this.tip = { key: own(keyOf(s)), live: s.live }; }
                 if (s.live !== null && s.live > this.maxLive) this.maxLive = s.live;
                 if (s.live !== null && s.at > this.at) this.at = s.at;
@@ -167,6 +169,7 @@ function ttvAdblockSwapLib() {
                     this.nums.set(own(key), n);
                     this.last = n;
                     this.tip = { key: own(key), live: s.live };
+                    if (s.ad && this.lastKind !== 'ad') this.adFrom = n;
                     this.lastKind = s.ad ? 'ad' : s.archive ? 'archive' : 'live';
                     if (s.live !== null) this.maxLive = s.live;
                     if (!s.ad && s.at > this.at) this.at = s.at;
@@ -188,7 +191,7 @@ function ttvAdblockSwapLib() {
         }
 
         // The recording: goes on where it was; else starts a few pieces back, or (onward) at the piece closest to the end of what was given.
-        addArchive(quality, segs, sig, onward = false) {
+        addArchive(quality, segs, sig, onward = false, back = ARCHIVE_START) {
             const again = this.lastKind === 'archive';
             if (!again && onward && Number.isFinite(this.at)) {
                 segs = segs.filter((s) => !(s.at - s.dur / 2 <= this.at));
@@ -198,12 +201,13 @@ function ttvAdblockSwapLib() {
             const mine = segs.map((s) => ({ ...s, archive: `${this.run}/${s.archive}` }));
             // from the first piece already given on: a quality the player just switched to gets the ones the other one had
             const at = again ? mine.findIndex((s) => this.nums.has(keyOf(s))) : -1;
-            this.add(quality, at < 0 ? mine.slice(-ARCHIVE_START) : mine.slice(at), sig);
+            this.add(quality, at < 0 ? mine.slice(-back) : mine.slice(at), sig);
         }
 
         // The ad, when there is nothing else: only its newest pieces, or the player would play the past half minute of ads after the break.
         addAd(quality, segs, sig) {
-            const at = this.lastKind === 'ad' ? segs.findIndex((s) => s.ad && this.nums.has(keyOf(s))) : -1;
+            // an earlier stretch of this break can still be listed, with something else given out in between
+            const at = this.lastKind === 'ad' ? segs.findIndex((s) => s.ad && this.nums.get(keyOf(s)) >= this.adFrom) : -1;
             this.add(quality, segs.slice(at < 0 ? -EDGE : at), sig);
         }
 

@@ -22,7 +22,8 @@
             else if (m.k === 'loaded?') bus.postMessage({ k: 'loaded', page, s: loaded(player()) });
             else if (m.k === 'recording') clearTimeout(catching);
             else if (m.k === 'live') { clearTimeout(catching); catching = setTimeout(catchUp, SETTLE_MS, 0); }
-            else if (m.k === 'ad') veil(m.channel);
+            else if (m.k === 'ad') veil(m.channel, m.going);
+            else if (m.k === 'adover') adEnd = edge(player());
         };
     } catch {
         return;
@@ -31,7 +32,8 @@
     ttvAdblockSwapLib().followCodec(window);
 
     const player = () => [...document.querySelectorAll('video')].reduce((a, b) => (a && a.clientWidth >= b.clientWidth ? a : b), null);
-    const loaded = (v) => (v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : null);
+    const edge = (v) => (v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0);
+    const loaded = (v) => (v && v.buffered.length ? edge(v) - v.currentTime : null);
 
     // After the recording: skip ahead in the buffer. Not by restarting the player, that can leave sound and picture apart.
     const SETTLE_MS = 4000; // the first live segments are loaded by then
@@ -53,9 +55,11 @@
 
     // An ad that nothing could replace plays on under a still of the stream, muted: a player that gets nothing at all breaks.
     const AD_LABEL = '[data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]';
-    const AD_GONE_MS = 8000; // no word of the ad for this long: it is over, or never came on screen
+    const AD_GONE_MS = 15_000; // no word of the ad for this long: it is over, the player asks every 7 s at least
     let still = null;
     let adAt = 0;
+    let adEnd = 0; // where in the buffer the stream goes on
+    let place = '';
     let ticks = 0;
     let unmute = null;
     function lift() {
@@ -66,30 +70,37 @@
         if (unmute) unmute.muted = false;
         unmute = null;
     }
-    function veil(channel) {
+    function veil(channel, going) {
         adAt = Date.now();
-        if (ticks) return;
-        let shown = false;
+        adEnd = Infinity;
+        if (ticks && place === location.pathname) return;
+        lift();
+        place = location.pathname;
+        let from = going ? 0 : edge(player()); // a new ad follows what is loaded already
+        let was = 0;
+        let seen = false;
         ticks = setInterval(() => {
             const video = player();
+            const at = video ? video.currentTime : 0;
+            if (at < was - 1) from = 0; // another stream, it counts from the start
+            was = at;
             const label = !!document.querySelector(AD_LABEL);
-            if (!video || !enabled || (!label && (shown || Date.now() - adAt > AD_GONE_MS))) { lift(); return; }
+            seen ||= label;
+            // Twitch's own label goes away on time, but after a recording it does not come at all
+            const over = adEnd < Infinity && (seen ? !label || at >= adEnd + 4 : at >= adEnd);
+            if (!video || !enabled || over || place !== location.pathname || Date.now() - adAt > AD_GONE_MS) { lift(); return; }
             if (!still) {
                 still = document.createElement('canvas');
                 // Twitch's current preview of the stream, seen while there is no picture of our own to show
                 const preview = `https://static-cdn.jtvnw.net/previews-ttv/live_user_${encodeURIComponent(channel)}-1280x720.jpg?t=${Date.now()}`;
                 still.style.cssText = `position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000 url("${preview}") center/contain no-repeat;pointer-events:none;`;
             }
-            // nothing played yet: the stream starts with the ad, and the label comes a moment after its picture
-            const start = video.currentTime < 3 && !still.dataset.drawn;
-            if (!label && !start) {
+            if (at < from) {
                 still.width = video.videoWidth;
                 still.height = video.videoHeight;
                 still.getContext('2d').drawImage(video, 0, 0);
-                still.dataset.drawn = '1';
                 return;
             }
-            shown ||= label;
             if (still.previousSibling !== video) video.after(still);
             if (!video.muted) { video.muted = true; unmute = video; }
         }, 150);
