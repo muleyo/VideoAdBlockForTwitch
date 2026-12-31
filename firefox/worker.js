@@ -77,11 +77,17 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
         const channel = (url.match(/\/(?:hls|master)\/([A-Za-z0-9_]+)\.m3u8/) || [])[1];
         if (!channel) return;
         let codecs = 'h264';
-        try { codecs = new URL(url).searchParams.get('supported_codecs') || codecs; } catch {}
+        let login = true;
+        try {
+            const q = new URL(url).searchParams;
+            codecs = q.get('supported_codecs') || codecs;
+            // a viewer banned from the channel watches signed out (inject.js), and with the login no other session would open either
+            login = !/"user_id":\s*null/.test(q.get('token'));
+        } catch {}
         const list = lib.parseMaster(text);
         // Twitch opens a small second player during some breaks: what happens to that one is not for the page's own
         const small = !list.some((v) => v.height > 360);
-        const stream = { channel: channel.toLowerCase(), codecs, small, time: new lib.Timeline(), sessions: new Map(), current: null, search: null, archive: null, seen: new Set(), lastBreak: 0, inBreak: false, found: null, past: null, replaying: false, backAt: -Infinity, fedAt: 0, freshAt: 0, readyAt: Date.now() + READY_AFTER };
+        const stream = { channel: channel.toLowerCase(), codecs, login, small, time: new lib.Timeline(), sessions: new Map(), current: null, search: null, archive: null, seen: new Set(), lastBreak: 0, inBreak: false, found: null, past: null, replaying: false, backAt: -Infinity, fedAt: 0, freshAt: 0, readyAt: Date.now() + READY_AFTER };
         streams.push(stream);
         list.forEach((v, i) => variants.set(v.url, { stream, quality: i, want: v }));
         if (streams.length > MAX_STREAMS) {
@@ -97,10 +103,11 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
         const res = await get('https://gql.twitch.tv/gql', { method: 'POST', headers, body: JSON.stringify(body) });
         return (await res.json()).data || {};
     }
+    const authOf = (stream) => (stream.login ? auth : '');
     const tokenRequest = (variables) => ({ operationName: 'PlaybackAccessToken', variables, extensions: { persistedQuery: { version: 1, sha256Hash: TOKEN_HASH } } });
 
     async function openSession(stream, kind) {
-        const data = await gql(tokenRequest({ isLive: true, login: stream.channel, isVod: false, vodID: '', playerType: kind.type, platform: kind.platform }), kind.login && auth);
+        const data = await gql(tokenRequest({ isLive: true, login: stream.channel, isVod: false, vodID: '', playerType: kind.type, platform: kind.platform }), kind.login && authOf(stream));
         const t = data.streamPlaybackAccessToken;
         if (!t || !t.value) throw new Error('no token');
         const usher = new URL(`https://usher.ttvnw.net/api/v2/channel/hls/${stream.channel}.m3u8`);
@@ -180,7 +187,7 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
         start();
     });
 
-    const usable = (stream) => (stream.sessions.get(READY.id)?.variants ? [READY] : []).concat(KINDS.filter((k) => !k.login || auth), auth ? [] : { ...KINDS[KINDS.length - 1], login: false });
+    const usable = (stream) => (stream.sessions.get(READY.id)?.variants ? [READY] : []).concat(KINDS.filter((k) => !k.login || authOf(stream)), authOf(stream) ? [] : { ...KINDS[KINDS.length - 1], login: false });
 
     // Looked at only until it is clean: after that it would get the ads of the next break like the player's own.
     async function getReady(stream, want) {
@@ -216,7 +223,7 @@ function ttvAdblockWorkerHook(scope, lib, cfg) {
         });
         const video = data.user && data.user.videos && data.user.videos.edges[0] && data.user.videos.edges[0].node;
         if (!video || video.status !== 'RECORDING') throw new Error('none');
-        const t = (await gql(tokenRequest({ isLive: false, login: '', isVod: true, vodID: video.id, playerType: 'site', platform: 'web' }), auth)).videoPlaybackAccessToken;
+        const t = (await gql(tokenRequest({ isLive: false, login: '', isVod: true, vodID: video.id, playerType: 'site', platform: 'web' }), authOf(stream))).videoPlaybackAccessToken;
         if (!t || !t.value) throw new Error('no token');
         const q = new URLSearchParams({ allow_source: 'true', platform: 'web', player_backend: 'mediaplayer', playlist_include_framerate: 'true', supported_codecs: stream.codecs, sig: t.signature, token: t.value });
         const res = await get(`https://usher.ttvnw.net/vod/v2/${video.id}.m3u8?${q}`);

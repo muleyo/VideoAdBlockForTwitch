@@ -31,6 +31,36 @@
 
     ttvAdblockSwapLib().followCodec(window);
 
+    // Streamers can keep banned viewers from watching. Twitch goes by the login there: signed out, everybody gets the stream.
+    const GQL = 'https://gql.twitch.tv/gql';
+    const BANNED = 'CHANNEL_RESTRICTED_BANNED_USER';
+    const tokenOf = (answer) => answer?.data?.streamPlaybackAccessToken;
+    const refused = (answer) => tokenOf(answer)?.authorization?.forbiddenReasonCode === BANNED;
+    const realFetch = window.fetch;
+    window.fetch = function (input, init) {
+        const run = realFetch.apply(this, arguments);
+        const body = init?.body;
+        if (typeof body !== 'string' || !body.includes('PlaybackAccessToken') || !String(input).startsWith(GQL)) return run;
+        return run.then((res) => withoutLogin(res, body));
+    };
+    async function withoutLogin(res, body) {
+        try {
+            const got = await res.clone().json();
+            const answers = [].concat(got);
+            const asks = [].concat(JSON.parse(body)).filter((ask, i) => refused(answers[i]));
+            if (!enabled || !asks.length) return res;
+            const again = await realFetch(GQL, { method: 'POST', credentials: 'omit', headers: { 'Client-ID': 'kimne78kx3ncx6brgo4mv6wki5h1ko' }, body: JSON.stringify(asks) });
+            const open = await again.json();
+            const out = answers.map((answer) => {
+                const other = refused(answer) ? open.shift() : null;
+                return tokenOf(other) ? other : answer;
+            });
+            return new Response(JSON.stringify(Array.isArray(got) ? out : out[0]), { status: res.status, headers: { 'content-type': 'application/json' } });
+        } catch {
+            return res;
+        }
+    }
+
     const player = () => [...document.querySelectorAll('video')].reduce((a, b) => (a && a.clientWidth >= b.clientWidth ? a : b), null);
     const edge = (v) => (v && v.buffered.length ? v.buffered.end(v.buffered.length - 1) : 0);
     const loaded = (v) => (v && v.buffered.length ? edge(v) - v.currentTime : null);

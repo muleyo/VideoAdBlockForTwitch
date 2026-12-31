@@ -77,12 +77,12 @@ class FakeChannel {
 }
 FakeChannel.all = [];
 
-async function newWorker({ auth = '', enabled = true, channel = 'hook', small = false, hang = () => false } = {}) {
+async function newWorker({ auth = '', enabled = true, channel = 'hook', small = false, hang = () => false, token = '' } = {}) {
     posts.length = 0;
     page.loaded = 2;
     const scope = { fetch: async (url, init) => { await hang(String(url)); return twitchFetch(url, init); }, BroadcastChannel: FakeChannel };
     hook(scope, lib, { channel: 'ttv-adblock', page: 'page-1', enabled, auth });
-    await scope.fetch(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8?player_type=${small ? 'small' : 'site'}&supported_codecs=av1,h265,h264`);
+    await scope.fetch(`https://usher.ttvnw.net/api/v2/channel/hls/${channel}.m3u8?player_type=${small ? 'small' : 'site'}&supported_codecs=av1,h265,h264&token=${encodeURIComponent(token)}`);
     return { scope, poll: async (q = '1080') => (await scope.fetch(`${PL}OWN/${q}.m3u8`)).text() };
 }
 const nameOf = (url) => url.split('/').pop();
@@ -146,6 +146,17 @@ test('signed in: the Android session comes with the login and full quality, the 
     setTwitch({ adOn: (id) => id !== 'picture-by-picture@web+' });
     w = await newWorker({ auth: TOKEN });
     assert.deepEqual(from(await w.poll()), ['OWN-1080', 'picture-by-picture@web+-360']);
+});
+
+test('a viewer who is banned and watches signed out: the sessions for the break are opened without the login too', async () => {
+    setTwitch({ adOn: (id) => id !== 'autoplay@android' });
+    const w = await newWorker({ auth: TOKEN, token: '{"adblock":false,"user_id":null,"version":3}' });
+    assert.deepEqual(from(await w.poll()), ['OWN-1080', 'autoplay@android-360']);
+    setTwitch({ adOn: () => true });
+    await (await newWorker({ auth: TOKEN, token: '{"adblock":false,"user_id":null,"version":3}' })).poll();
+    assert.ok(twitch.gql.some((g) => g.vod) && twitch.gql.every((g) => !g.auth), 'nor for the recording');
+    setTwitch({ adOn: (id) => id !== 'site@android+' });
+    assert.deepEqual(from(await (await newWorker({ auth: TOKEN, token: '{"adblock":false,"user_id":123,"version":3}' })).poll()), ['OWN-1080', 'site@android+-1080']);
 });
 
 test('the login goes to Twitch\'s API only, without cookies; playlist requests carry the marker that keeps a Turbo server redirect away', async () => {
