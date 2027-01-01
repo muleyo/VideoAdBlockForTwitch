@@ -8,7 +8,7 @@
     "overrides": {
         "css-what": "^8.1.0",
         "multimatch": {
-            "minimatch": "^11.0.13"
+            "minimatch": "^11.0.25"
         },
         "node-forge": "^1.5.0",
         "parse5": "^8.1.1"
